@@ -1,6 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const path = require('path');
+const fs = require('fs');
 const {
   getGroups,
   createGroup,
@@ -16,10 +17,14 @@ const { protect } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
+// Make sure the upload folder exists, otherwise every upload fails with ENOENT
+const uploadDir = path.join(__dirname, '../uploads');
+fs.mkdirSync(uploadDir, { recursive: true });
+
 // Setup Multer for local storage
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, path.join(__dirname, '../uploads/'));
+    cb(null, uploadDir);
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);

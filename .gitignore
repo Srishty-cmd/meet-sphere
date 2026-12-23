@@ -4,3 +4,7 @@ build/
 dist/
 coverage/
 .env
+
+# uploaded chat files (keep the folder, ignore the files)
+backend/uploads/*
+!backend/uploads/.gitkeep

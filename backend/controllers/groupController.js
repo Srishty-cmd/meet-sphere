@@ -1,5 +1,6 @@
 const Group = require('../models/Group');
 const { isStaff } = require('../utils/roles');
+const { emitToGroup } = require('../utils/socketHub');
 const Message = require('../models/Message');
 const {
   hasGeminiKey,
@@ -126,6 +127,7 @@ const uploadFileMessage = async (req, res) => {
 
     const populatedMsg = await Message.findById(newMessage._id).populate('sender', 'name email role');
     
+    emitToGroup(id, 'message', populatedMsg);
     res.status(201).json(populatedMsg);
   } catch (error) {
     res.status(500).json({ message: 'Failed to upload file message' });
@@ -152,6 +154,7 @@ const removeMember = async (req, res) => {
     await group.populate('createdBy', 'name email role');
     await group.populate('members', 'name email role');
     
+    emitToGroup(id, 'memberRemoved', memberId);
     res.status(200).json({ message: 'Removed participant successfully', group });
   } catch (error) {
     res.status(500).json({ message: 'Failed to remove participant' });
@@ -174,6 +177,7 @@ const deleteMessage = async (req, res) => {
     // In a real production app we'd also unlink the uploaded file from the file system
     // if the message contained a fileUrl, but this is fine for now.
 
+    emitToGroup(id, 'messageDeleted', messageId);
     res.status(200).json({ message: 'Message deleted successfully', messageId });
   } catch (error) {
     res.status(500).json({ message: 'Failed to delete message' });

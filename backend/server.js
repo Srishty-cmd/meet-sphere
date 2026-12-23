@@ -10,7 +10,8 @@ const authRoutes = require('./routes/authRoutes');
 const eventPrepRoutes = require('./routes/eventPrepRoutes');
 const groupRoutes = require('./routes/groupRoutes');
 const adminRoutes = require('./routes/adminRoutes');
-const Message = require('./models/Message');
+const attachChatSocket = require('./sockets/chatSocket');
+const { setIo } = require('./utils/socketHub');
 
 connectDB();
 
@@ -46,45 +47,6 @@ app.use('/api/event-prep', eventPrepRoutes);
 app.use('/api/groups', groupRoutes);
 app.use('/api/admin', adminRoutes);
 
-function attachSocketHandlers(io) {
-  io.on('connection', (socket) => {
-    socket.on('joinRoom', (groupId) => {
-      socket.join(groupId);
-    });
-
-    socket.on('sendMessage', async (data) => {
-      try {
-        if (data.fileUrl) { // if the message was uploaded via REST as a file, we just emit it
-          io.to(data.groupId).emit('message', data);
-        } else {
-          const { groupId, sender, text } = data;
-          const newMsg = await Message.create({
-            groupId,
-            sender,
-            text,
-          });
-          const populatedMsg = await Message.findById(newMsg._id).populate('sender', 'name email role');
-          io.to(groupId).emit('message', populatedMsg);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    });
-
-    socket.on('messageDeleted', (data) => {
-      io.to(data.groupId).emit('messageDeleted', data.messageId);
-    });
-
-    socket.on('memberRemoved', (data) => {
-      io.to(data.groupId).emit('memberRemoved', data.memberId);
-    });
-
-    socket.on('disconnect', () => {
-      // disconnected
-    });
-  });
-}
-
 const PORT = parseInt(process.env.PORT, 10) || 5000;
 
 function startServer(port, attempts = 10) {
@@ -96,7 +58,8 @@ function startServer(port, attempts = 10) {
     },
   });
 
-  attachSocketHandlers(io);
+  setIo(io);
+  attachChatSocket(io);
 
   server.listen(port);
 

@@ -47,7 +47,9 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
   useEffect(() => {
     if (activeGroup) {
-      socketRef.current = io(apiBase);
+      socketRef.current = io(apiBase, { auth: { token: getToken() } });
+      socketRef.current.on('chatError', (e) => setError(e.message));
+      socketRef.current.on('connect_error', (e) => setError(`Chat connection failed: ${e.message}`));
       socketRef.current.emit('joinRoom', activeGroup._id);
 
       socketRef.current.on('message', (msg) => {
@@ -123,7 +125,6 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     try {
       await axios.delete(`${apiBase}/api/groups/${activeGroup._id}/messages/${messageId}`, { headers: authHeaders() });
       setMessages((prev) => prev.filter(m => m._id !== messageId));
-      socketRef.current.emit('messageDeleted', { groupId: activeGroup._id, messageId });
     } catch (err) {
       setError(getErrorMessage(err, "Failed to delete message"));
     }
@@ -135,7 +136,6 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
       const resp = await axios.delete(`${apiBase}/api/groups/${activeGroup._id}/members/${memberId}`, { headers: authHeaders() });
       setActiveGroup(resp.data.group);
       fetchGroups();
-      socketRef.current.emit('memberRemoved', { groupId: activeGroup._id, memberId });
     } catch (err) {
       setError(getErrorMessage(err, "Failed to remove participant"));
     }
@@ -150,7 +150,6 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     // Immediately send user's message
     socketRef.current.emit('sendMessage', {
       groupId: activeGroup._id,
-      sender: currentUser.id || currentUser._id,
       text: userInput
     });
     
@@ -174,8 +173,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
         socketRef.current.emit('sendMessage', {
           groupId: activeGroup._id,
-          sender: currentUser.id || currentUser._id,
-          text: `🤖 **AI Assistant:**\n${aiText}`
+              text: `🤖 **AI Assistant:**\n${aiText}`
         });
       } catch (err) {
         const friendly = getErrorMessage(
@@ -184,8 +182,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         );
         socketRef.current.emit('sendMessage', {
           groupId: activeGroup._id,
-          sender: currentUser.id || currentUser._id,
-          text: `🤖 **AI Error:** ${friendly}`
+              text: `🤖 **AI Error:** ${friendly}`
         });
       }
     }
@@ -205,7 +202,6 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
       const res = await axios.post(`${apiBase}/api/groups/${activeGroup._id}/messages/upload`, formData, {
         headers: { ...authHeaders(), 'Content-Type': 'multipart/form-data' }
       });
-      socketRef.current.emit('sendMessage', res.data); // Dispatch the formatted message block globally
       fileInputRef.current.value = "";
     } catch (err) {
       setError(getErrorMessage(err, "Failed to upload file"));

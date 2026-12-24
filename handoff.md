@@ -67,10 +67,11 @@ Request validation bounds JSON bodies, auth fields, group creation, event writes
 
 - Event registration is available on the dashboard. Repeat joins and leaves are idempotent. Participants can hold one registration at a time, including for past events, until they leave, are removed, or the event is deleted. Core, admin and volunteer users can join multiple events. The participant slot is a conditional single-document write, and legacy event rosters are still read without a migration.
 - Verified concurrent joins into different events, repeated joins and leaves, roster/count agreement, and organizer removal using local MongoDB. The frontend dashboard join/leave test and production build passed.
+- On connect or reconnect, chat waits for the room acknowledgement, fetches persisted history, and merges live arrivals and deletions by message ID. An unconfirmed send leaves the draft in place. Verified with two authenticated Socket.IO clients, a frontend overlap/deletion test, and the production build.
 
 ## Next work and known gaps
 
-1. Finish Phase 3 with chat history synchronization after reconnects and consistent saved prep visibility. Verify the authenticated flow with two active clients.
+1. Finish Phase 3 by making saved Event Prep list and detail visibility consistent, then verify the organizer's event prep and registration workflow.
 2. Phase 4 covers CI, persistent attachment storage, proxy and origin configuration, and a live smoke check. Validate live Gemini and Jitsi separately. Jitsi is a third-party meeting service, so Socket.IO room eviction does not enforce membership at the meeting provider.
 3. Phase 5 covers recruiter documentation and the demo walkthrough.
 

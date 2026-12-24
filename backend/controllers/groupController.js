@@ -87,7 +87,7 @@ const leaveGroup = async (req, res) => {
 const getMessages = async (req, res) => {
   try {
     const { id } = req.params;
-    const messages = await Message.find({ groupId: id }).populate('sender', 'name role').sort({ createdAt: 1 });
+    const messages = await Message.find({ groupId: id }).populate('sender', 'name role').sort({ createdAt: 1, _id: 1 });
     res.status(200).json(messages);
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch messages' });

@@ -245,3 +245,31 @@ test('a participant can hold one registration across concurrent requests, retry 
   assert.equal((await request(`/api/events/${loser}/participants/${participant.id}`, { user: owner, method: 'DELETE' })).status, 200);
   assert.equal((await join(winner._id)).status, 200);
 });
+
+test('two active chat clients can recover persisted history after one reconnects', { timeout: 10000 }, async () => {
+  const team = await Group.create({ name: 'Reconnect team', createdBy: owner._id, members: [owner._id, attendee._id] });
+  const sender = connectSocket(base, { auth: { token: token(owner) }, reconnection: false, autoConnect: false });
+  const reader = connectSocket(base, { auth: { token: token(attendee) }, reconnection: false, autoConnect: false });
+  try {
+    const connectToRoom = async (socket) => {
+      const connected = once(socket, 'connect');
+      socket.connect();
+      await connected;
+      assert.deepEqual(await socket.timeout(2000).emitWithAck('joinRoom', team.id), { ok: true });
+    };
+    await Promise.all([connectToRoom(sender), connectToRoom(reader)]);
+    reader.disconnect();
+    assert.deepEqual(await sender.timeout(2000).emitWithAck('sendMessage', { groupId: team.id, text: 'Saved while away' }), { ok: true });
+
+    await connectToRoom(reader);
+    const response = await request(`/api/groups/${team.id}/messages`, { user: attendee });
+    assert.deepEqual((await response.json()).map(message => message.text), ['Saved while away']);
+
+    const received = once(reader, 'message');
+    assert.deepEqual(await sender.timeout(2000).emitWithAck('sendMessage', { groupId: team.id, text: 'Live after reconnect' }), { ok: true });
+    assert.equal((await received)[0].text, 'Live after reconnect');
+  } finally {
+    reader.disconnect();
+    sender.disconnect();
+  }
+});

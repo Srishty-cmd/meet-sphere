@@ -53,25 +53,30 @@ function attachChatSocket(io) {
       }
     });
 
-    socket.on('sendMessage', async (data) => {
+    socket.on('sendMessage', async (data, acknowledge) => {
+      const fail = (message) => {
+        if (typeof acknowledge === 'function') return acknowledge({ ok: false, message });
+        return socket.emit('chatError', { message });
+      };
       try {
         const groupId = normalizeGroupId(data?.groupId);
         const text = data && typeof data.text === 'string' ? data.text.trim() : '';
-        if (!text) return undefined;
+        if (!text) return fail('Enter a message');
         if (text.length > MAX_MESSAGE_LENGTH) {
-          return socket.emit('chatError', { message: 'Message is too long' });
+          return fail('Message is too long');
         }
         if (!groupId || !(await belongsToGroup(groupId, socket.user._id))) {
-          return socket.emit('chatError', { message: 'You are not a member of this group' });
+          return fail('You are not a member of this group');
         }
 
         // The sender always comes from the verified token, never from the client.
         const newMsg = await Message.create({ groupId, sender: socket.user._id, text });
         const populated = await newMsg.populate('sender', 'name role');
-        return io.to(groupRoom(groupId)).emit('message', populated);
+        io.to(groupRoom(groupId)).emit('message', populated);
+        if (typeof acknowledge === 'function') acknowledge({ ok: true });
       } catch (err) {
         console.error('sendMessage error:', err.message);
-        return socket.emit('chatError', { message: 'Failed to send message' });
+        return fail('Could not confirm delivery. Check your chat history before retrying.');
       }
     });
   });

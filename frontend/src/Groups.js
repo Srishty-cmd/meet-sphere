@@ -5,6 +5,17 @@ import { JitsiMeeting } from '@jitsi/react-sdk';
 import { canManageResource, isStaff } from './roles';
 import './Groups.css';
 
+function reconcileMessages(history, changes) {
+  const byId = new Map(history.map(message => [message._id, message]));
+  for (const [id, message] of changes) {
+    if (message) byId.set(id, message);
+    else byId.delete(id);
+  }
+  return [...byId.values()].sort((a, b) => (
+    (a.createdAt || '').localeCompare(b.createdAt || '') || a._id.localeCompare(b._id)
+  ));
+}
+
 function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLogin }) {
   const [groups, setGroups] = useState([]);
   const [activeGroup, setActiveGroup] = useState(null);
@@ -17,6 +28,9 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupDesc, setNewGroupDesc] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [chatStatus, setChatStatus] = useState('connecting');
+  const [sending, setSending] = useState(false);
+  const [chatAttempt, setChatAttempt] = useState(0);
   const fileInputRef = useRef(null);
   const socketRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -48,28 +62,43 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   }, [apiBase, getToken]);
 
   useEffect(() => {
+    setMessageInput('');
+    setSending(false);
+    setChatStatus('connecting');
+  }, [activeGroupId]);
+
+  useEffect(() => {
     if (activeGroupId) {
-      const socket = io(apiBase, { auth: { token: getToken() } });
-      const request = new AbortController();
+      const token = getToken();
+      const socket = io(apiBase, { auth: { token }, autoConnect: false });
+      let pending;
+      let disposed = false;
       socketRef.current = socket;
       setMessages([]);
+      setChatStatus('connecting');
+      setSending(false);
       socket.on('chatError', (e) => setError(e.message));
-      socket.on('connect_error', (e) => setError(`Chat connection failed: ${e.message}`));
-      socket.on('connect', () => socket.emit('joinRoom', activeGroupId));
-
-      socket.on('message', (msg) => {
-        setMessages((prev) => [...prev, msg]);
-        scrollToBottom();
+      socket.on('connect_error', (e) => {
+        setChatStatus('error');
+        setError(`Chat connection failed: ${e.message}`);
+      });
+      socket.on('disconnect', () => {
+        pending?.request.abort();
+        pending = null;
+        setChatStatus('connecting');
       });
 
-      socket.on('messageDeleted', (messageId) => {
-        setMessages((prev) => prev.filter(m => m._id !== messageId));
-      });
+      const receive = (id, message) => {
+        if (pending) pending.changes.set(id, message);
+        else setMessages(prev => reconcileMessages(prev, [[id, message]]));
+      };
+      socket.on('message', (msg) => receive(msg._id, msg));
+      socket.on('messageDeleted', (id) => receive(id, null));
 
       socket.on('memberRemoved', (memberId) => {
         fetchGroups();
         setActiveGroup(prev => {
-          if (!prev) return prev;
+          if (prev?._id !== activeGroupId) return prev;
           return {
             ...prev,
             members: prev.members.filter(m => (m._id || m) !== memberId)
@@ -77,42 +106,62 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         });
       });
 
-      socket.on('groupAccessRevoked', (groupId) => {
-        if (groupId !== activeGroupId) return;
-        request.abort();
+      const leaveChat = () => {
+        pending?.request.abort();
         setMessages([]);
         setShowMeeting(false);
         setShowMembers(false);
         setActiveGroup(null);
         fetchGroups();
+      };
+      socket.on('groupAccessRevoked', (groupId) => {
+        if (groupId === activeGroupId) leaveChat();
       });
 
-      const fetchMessages = async () => {
+      socket.on('connect', async () => {
+        pending?.request.abort();
+        const sync = { request: new AbortController(), changes: new Map() };
+        pending = sync;
+        setChatStatus('syncing');
+        setError(null);
         try {
-          const res = await axios.get(`${apiBase}/api/groups/${activeGroupId}/messages`, {
-            headers: authHeaders(), signal: request.signal,
+          const result = await socket.timeout(5000).emitWithAck('joinRoom', activeGroupId);
+          if (disposed || sync.request.signal.aborted) return;
+          if (!result.ok) {
+            setError('Could not join this chat. Check your membership and try again.');
+            leaveChat();
+            return;
+          }
+          const { data } = await axios.get(`${apiBase}/api/groups/${activeGroupId}/messages`, {
+            headers: { Authorization: `Bearer ${token}` }, signal: sync.request.signal,
           });
-          setMessages(res.data);
-          scrollToBottom();
+          if (disposed || sync.request.signal.aborted) return;
+          setMessages(reconcileMessages(data, sync.changes));
+          setChatStatus('ready');
         } catch (err) {
-          if (!request.signal.aborted) setError(getErrorMessage(err, 'Could not load messages.'));
+          if (disposed || sync.request.signal.aborted) return;
+          setError(getErrorMessage(err, 'Could not sync messages.'));
+          if ([401, 403, 404].includes(err.response?.status)) leaveChat();
+          else setChatStatus('error');
+        } finally {
+          if (pending === sync) pending = null;
         }
-      };
-      fetchMessages();
+      });
+      socket.connect();
 
       return () => {
-        request.abort();
+        disposed = true;
+        pending?.request.abort();
+        socket.removeAllListeners();
         socket.disconnect();
         socketRef.current = null;
       };
     }
-  }, [activeGroupId, apiBase, getToken]);
+  }, [activeGroupId, apiBase, getToken, getErrorMessage, chatAttempt]);
 
-  const scrollToBottom = () => {
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 100);
-  };
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+  }, [messages]);
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
@@ -163,19 +212,26 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   const handleSendMessage = async (e) => {
     e.preventDefault();
     const socket = socketRef.current;
-    if (!messageInput.trim() || !socket || !activeGroupId) return;
+    if (!messageInput.trim() || !socket?.connected || chatStatus !== 'ready' || sending || !activeGroupId) return;
     
     const userInput = messageInput;
     
-    // Immediately send user's message
-    socket.emit('sendMessage', {
-      groupId: activeGroupId,
-      text: userInput
-    });
-    
-    setMessageInput('');
-    const ta = document.getElementById('chat-textarea');
-    if (ta) ta.style.height = '48px';
+    setSending(true);
+    setError(null);
+    try {
+      const result = await socket.timeout(8000).emitWithAck('sendMessage', { groupId: activeGroupId, text: userInput });
+      if (socketRef.current !== socket) return;
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      setMessageInput((draft) => draft === userInput ? '' : draft);
+    } catch {
+      if (socketRef.current === socket) setError('Delivery could not be confirmed. Check your history before sending again.');
+      return;
+    } finally {
+      if (socketRef.current === socket) setSending(false);
+    }
 
     // If message starts with @ai, trigger the AI assistant
     if (userInput.trim().toLowerCase().startsWith('@ai')) {
@@ -192,10 +248,12 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         const aiText = response.data.reply;
 
         if (socketRef.current !== socket) return;
-        socket.emit('sendMessage', {
+        if (!socket.connected) throw new Error('The chat disconnected before the AI response could be sent.');
+        const result = await socket.timeout(8000).emitWithAck('sendMessage', {
           groupId: activeGroupId,
           text: `🤖 **AI Assistant:**\n${aiText}`.slice(0, 4000),
         });
+        if (!result.ok) throw new Error(result.message);
       } catch (err) {
         const friendly = getErrorMessage(
           err,
@@ -220,7 +278,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
       const res = await axios.post(`${apiBase}/api/groups/${activeGroup._id}/messages/upload`, formData, {
         headers: { ...authHeaders(), 'Content-Type': 'multipart/form-data' }
       });
-      fileInputRef.current.value = "";
+      if (fileInputRef.current) fileInputRef.current.value = "";
     } catch (err) {
       setError(getErrorMessage(err, "Failed to upload file"));
     } finally {
@@ -237,6 +295,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         <div className="alert-error" style={{ margin: '20px' }}>
           Please log in to participate in Group Chats.
         </div>
+
       </section>
     );
   }
@@ -296,12 +355,19 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
           </button>
         </div>
         
+        {chatStatus !== 'ready' && (
+          <div role="status">
+            {chatStatus === 'error' ? 'Chat could not sync.' : chatStatus === 'syncing' ? 'Syncing messages…' : 'Connecting to chat…'}
+            {chatStatus === 'error' && <button type="button" onClick={() => setChatAttempt(attempt => attempt + 1)}>Retry chat</button>}
+          </div>
+        )}
+        {error && <div role="alert" className="alert-error">{error}</div>}
         <div className="chat-messages">
-          {messages.map((m, idx) => {
+          {messages.map((m) => {
             const currentId = currentUser.id || currentUser._id;
             const senderId = m.sender?._id || m.sender?.id || m.sender;
             return (
-              <div key={idx} className={`chat-bubble ${senderId === currentId ? 'my-msg' : 'their-msg'}`}>
+              <div key={m._id} className={`chat-bubble ${senderId === currentId ? 'my-msg' : 'their-msg'}`}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div className="chat-bubble-sender">{m.sender?.name || 'User'}</div>
                   {canModerate && (
@@ -367,11 +433,13 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
           <form className="chat-input-area" onSubmit={handleSendMessage}>
             <input type="file" ref={fileInputRef} onChange={handleFileUpload} style={{ display: 'none' }} accept="image/*,video/*,application/pdf" />
-            <button type="button" className="attach-btn" onClick={() => fileInputRef.current.click()} disabled={uploading}>
+            <button type="button" className="attach-btn" aria-label="Attach file" onClick={() => fileInputRef.current.click()} disabled={uploading || chatStatus !== 'ready'}>
               {uploading ? "⏳" : "📎"}
             </button>
             <textarea 
               id="chat-textarea"
+              aria-label="Message"
+              maxLength={4000}
               value={messageInput} 
               onChange={(e) => {
                 setMessageInput(e.target.value);
@@ -380,7 +448,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
               }} 
               placeholder="Type your message... (Start with @ai to ask the AI Assistant)" 
             />
-            <button type="submit" className="send-btn" disabled={!messageInput.trim()}>
+            <button type="submit" className="send-btn" aria-label="Send message" disabled={!messageInput.trim() || sending || chatStatus !== 'ready'}>
               ➤
             </button>
           </form>

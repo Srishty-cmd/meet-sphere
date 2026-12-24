@@ -4,3 +4,5 @@ build/
 dist/
 coverage/
 .env
+.env.local
+.env.*.local

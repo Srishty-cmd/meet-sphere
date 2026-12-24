@@ -178,7 +178,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
       } catch (err) {
         const friendly = getErrorMessage(
           err,
-          'The AI assistant is unavailable right now. Check server configuration or OpenAI billing.'
+          'The Gemini assistant is unavailable right now. Please try again later.'
         );
         socketRef.current.emit('sendMessage', {
           groupId: activeGroup._id,

@@ -1,15 +1,19 @@
 # MeetSphere
 
-A full-stack application containing a React frontend and Node.js backend.
+A community event platform with event registration, real-time group chat, and AI-assisted planning. The repository contains a React frontend and an Express API backed by MongoDB.
 
-## OpenAI (optional)
+## Run locally
 
-Event Prep blueprints and group chat `@ai` messages use OpenAI when configured on the **backend** only (never put API keys in frontend code).
+Use Node.js 24.x and run `npm ci` from the repository root. The root lockfile installs both workspaces.
 
-1. Copy `backend/.env.example` to `backend/.env`.
-2. Set `OPENAI_API_KEY` from [OpenAI API keys](https://platform.openai.com/api-keys).
-3. Optionally set `OPENAI_MODEL` (default `gpt-4o-mini`).
+1. Copy `backend/.env.example` to `backend/.env`. Set `JWT_SECRET` to a private value and set `MONGO_URI` if you use a MongoDB instance other than the local default. If the connection fails in development, the API tries an in-memory MongoDB instance. Its data is cleared on restart and its first run may download a MongoDB binary.
+2. Run `npm run dev` from the root. Wait for `http://localhost:5000/api/health` to report `ok: true`. Keep port 5000 free because the frontend development proxy targets it.
+3. In a second terminal, run `npm run dev:frontend` from the root and open `http://localhost:3000`.
 
-If `OPENAI_API_KEY` is unset, both features run in **demo mode** with local template responses—no billing required for development.
+Run `npm run build` from the root to create the production frontend in `frontend/build`.
 
-If you see a usage-limit error in the app, add billing or credits at [OpenAI billing](https://platform.openai.com/account/billing). Rotate any API key that was ever committed to git.
+## Gemini and demo mode
+
+Event Prep and group chat `@ai` use Gemini. To enable live responses, set `GEMINI_API_KEY` in `backend/.env` and restart the API. `GEMINI_MODEL` defaults to `gemini-2.5-flash`. Keep the API key on the backend.
+
+With the key unset, Event Prep generates a template-based blueprint and group chat returns a demo reply. You can try both features without a Gemini account.

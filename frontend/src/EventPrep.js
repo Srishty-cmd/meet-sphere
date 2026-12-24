@@ -224,9 +224,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
 
       {demoMode && tokenPresent && (
         <div className="alert-success event-prep-banner">
-          Demo blueprint (no API key). Add{" "}
-          <code className="event-prep-code">OPENAI_API_KEY</code> to backend{" "}
-          <code className="event-prep-code">.env</code> for live AI output.
+          Demo mode uses a template. Live Gemini responses require server configuration.
         </div>
       )}
 

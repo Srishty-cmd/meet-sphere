@@ -73,12 +73,15 @@ Request validation bounds JSON bodies, auth fields, group creation, event writes
 
 ## Phase 4 progress
 
-- GitHub Actions now runs a clean workspace install, backend integration tests against an isolated MongoDB service, frontend tests, the production build, and the runtime dependency audit on pushes and pull requests. Local Windows tests can still use `TEST_MONGO_URI`.
-- Production uploads are persisted in MongoDB GridFS after validation in a private staging directory. The authenticated download route supports both GridFS uploads and legacy files on disk. Local development defaults to disk and can exercise GridFS with `GROUP_UPLOAD_STORAGE=gridfs`. No legacy files are moved automatically. Tests verified multi-chunk storage and deletion, staged-file cleanup, access controls, and an authenticated legacy download.
+- GitHub Actions (`fdcb99c`) runs a clean workspace install, backend integration tests against an isolated MongoDB service, frontend tests, the production build, and the runtime dependency audit on pushes and pull requests. The deployment batch adds dependency pruning and a production-mode smoke test. Local Windows tests can still use `TEST_MONGO_URI`.
+- Production uploads (`88940c9`) are persisted in MongoDB GridFS after validation in a private staging directory. The authenticated download route supports both GridFS uploads and legacy files on disk. Local development defaults to disk and can exercise GridFS with `GROUP_UPLOAD_STORAGE=gridfs`. No legacy files are moved automatically. Tests verified multi-chunk storage and deletion, staged-file cleanup, access controls, and an authenticated legacy download.
+- The Render Blueprint builds from the workspace root and serves the React build, API, and Socket.IO from one origin. It requires external `MONGO_URI` and a private `JWT_SECRET`. Render's public URL is automatically allowed. `FRONTEND_ORIGINS` adds split-host or custom-domain browser origins. The same allowlist also gates Socket.IO handshakes.
+- Verified 10 backend integration tests, 4 frontend tests, the production build, the runtime audit, and the local production smoke test. The production smoke test checks the login route, bundle, API/CORS/Socket.IO readiness, and an authenticated download after restarting the API with the same database.
+- Live check against `https://meet-sphere-54yj.onrender.com` returned HTTP 200 with MongoDB connected at `/api/health` and HTTP 404 at `/login`. The deployed endpoint does not serve the proposed same-origin frontend. No Render deploy hook or account credential was available in this workspace. No hosted service configuration was changed.
 
 ## Next work and known gaps
 
-1. Start Phase 4 with CI, persistent attachment storage, proxy and origin configuration, and a live smoke check. Validate live Gemini and Jitsi separately. Jitsi is a third-party meeting service, so Socket.IO room eviction does not enforce membership at the meeting provider.
+1. Deploy the verified branch to an authorized Render service or preview with the intended MongoDB connection and origin settings. Run `npm run smoke:deploy` with both `SMOKE_URL` and `SMOKE_REVISION` after deployment. Verify the authenticated demo, live Gemini if enabled, and Jitsi separately. Socket.IO room eviction does not enforce membership at the meeting provider.
 2. Phase 5 covers recruiter documentation and the demo walkthrough.
 
 The phase plan tracks work to do. Verify behavior in the current code before marking an item complete.

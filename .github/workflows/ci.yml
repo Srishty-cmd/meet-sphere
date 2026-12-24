@@ -37,4 +37,8 @@ jobs:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017
       - run: npm test
       - run: npm run build
+      - run: npm prune --omit=dev --ignore-scripts --no-audit
+      - run: npm run smoke:production
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017
       - run: npm audit --omit=dev --audit-level=high

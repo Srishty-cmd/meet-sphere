@@ -12,6 +12,8 @@
     "dev:frontend": "npm start --workspace frontend",
     "build": "npm run build --workspace frontend",
     "test": "npm test --workspace frontend",
+    "smoke:production": "node backend/scripts/smokeProductionLocal.js",
+    "smoke:deploy": "node backend/scripts/smokeDeploy.js",
     "install:all": "npm ci"
   },
   "keywords": [],

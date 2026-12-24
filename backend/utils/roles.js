@@ -8,4 +8,7 @@ const isStaff = (user) => !!user && (user.role === 'core' || user.role === 'admi
 
 const isAdmin = (user) => !!user && user.role === 'admin';
 
-module.exports = { ROLES, SELF_ASSIGNABLE_ROLES, isStaff, isAdmin };
+const canManageResource = (user, resource) =>
+  isAdmin(user) || (isStaff(user) && String(resource.createdBy) === String(user._id));
+
+module.exports = { ROLES, SELF_ASSIGNABLE_ROLES, isStaff, isAdmin, canManageResource };

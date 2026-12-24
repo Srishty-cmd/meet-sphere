@@ -5,18 +5,24 @@ const {
   getEventById,
   getJoinedEvents,
   getMyEvents,
+  getRoster,
   joinEvent,
   updateEvent,
   deleteEvent,
   removeParticipant,
 } = require('../controllers/eventController');
 const { protect } = require('../middleware/authMiddleware');
+const validateId = require('../middleware/validateId');
 
 const router = express.Router();
+router.param('id', validateId);
+router.param('eventId', validateId);
+router.param('participantId', validateId);
 
 router.get('/', getEvents);
 router.get('/my-events', protect, getMyEvents);
 router.get('/joined-events', protect, getJoinedEvents);
+router.get('/:id/roster', protect, getRoster);
 router.get('/:id', getEventById);
 router.post('/create', protect, createEvent);
 router.post('/join/:eventId', protect, joinEvent);

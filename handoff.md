@@ -23,6 +23,7 @@ Copy `backend/.env.example` to `backend/.env` for local settings. `MONGO_URI` an
 
 ```sh
 npm test                 # Frontend smoke test using Jest
+npm test --workspace backend  # HTTP authorization integration tests
 npm run build            # Production frontend in frontend/build
 npm audit --omit=dev     # Runtime dependency audit
 npm audit               # Includes development tools
@@ -39,9 +40,19 @@ npm audit               # Includes development tools
 - Vite was evaluated. Windows Application Control blocked its native Rolldown dependency on the current machine. Create React App remains the frontend build tool and Jest runs independently of the CRA test runner.
 - The runtime audit reported 0 findings. The full audit reported 56 findings, including 4 critical, in development dependencies. Rerun both audits when the lockfile changes and keep the full-audit findings visible when assessing release readiness.
 
-## Next phase and known gaps
+The backend tests use a dedicated temporary database. Set `TEST_MONGO_URI` to a local test MongoDB instance if this machine cannot launch the bundled MongoDB binary. The suite creates and drops its own randomly named database.
 
-Start Phase 2 with a permissions matrix and backend authorization tests. Confirm whether core users manage only their own resources or whether designated collaborators share that permission. Admin override is the proposed default. Align frontend capabilities with the server's decision.
+## Phase 2 progress
+
+| Capability | Access |
+| --- | --- |
+| Read the event catalog | Public event details and participant counts |
+| Create events | Core and admins |
+| Edit or delete an event, view its roster, or remove attendees | Core organizer of that event or admin |
+
+Verified two backend authorization tests against the local MongoDB service using `TEST_MONGO_URI`, plus the frontend smoke test and production build. The bundled MongoDB binary failed to start on this Windows machine, so that fallback was not verified.
+
+## Next phase and known gaps
 
 1. Require group membership for chat history, messages, and uploads. Check membership before writing uploaded files, and revoke active Socket.IO room access when membership ends.
 2. Remove attendee emails from public event responses. Restrict group attachment downloads to authorized users or leave attachments disabled for the public demo until access checks are ready.

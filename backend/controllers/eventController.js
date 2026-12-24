@@ -1,10 +1,15 @@
 const Event = require('../models/Event');
-const { isStaff } = require('../utils/roles');
+const { isStaff, canManageResource } = require('../utils/roles');
+
+function publicEvent(event) {
+  const { participants, ...details } = event.toObject();
+  return { ...details, participantCount: participants.length };
+}
 
 const getEvents = async (req, res) => {
   try {
-    const events = await Event.find().populate('participants', 'name email role').populate('createdBy', 'name email role').sort({ createdAt: -1 });
-    res.status(200).json(events);
+    const events = await Event.find().sort({ createdAt: -1 });
+    res.status(200).json(events.map(publicEvent));
   } catch (error) {
     console.error("getEvents error:", error);
     res.status(500).json({ message: 'Failed to fetch events' });
@@ -13,13 +18,11 @@ const getEvents = async (req, res) => {
 
 const getEventById = async (req, res) => {
   try {
-    const event = await Event.findById(req.params.id)
-      .populate('participants', 'name email role')
-      .populate('createdBy', 'name email role');
+    const event = await Event.findById(req.params.id);
     if (!event) {
       return res.status(404).json({ message: 'Event not found' });
     }
-    res.status(200).json(event);
+    res.status(200).json(publicEvent(event));
   } catch (error) {
     console.error("getEventById error:", error);
     res.status(500).json({ message: 'Failed to fetch event details' });
@@ -88,11 +91,8 @@ const joinEvent = async (req, res) => {
 
 const getMyEvents = async (req, res) => {
   try {
-    const events = await Event.find({ createdBy: req.user._id })
-      .populate('participants', 'name email role')
-      .populate('createdBy', 'name email role')
-      .sort({ createdAt: -1 });
-    return res.status(200).json(events);
+    const events = await Event.find({ createdBy: req.user._id }).sort({ createdAt: -1 });
+    return res.status(200).json(events.map(publicEvent));
   } catch (error) {
     return res.status(500).json({ message: 'Failed to fetch created events' });
   }
@@ -100,14 +100,21 @@ const getMyEvents = async (req, res) => {
 
 const getJoinedEvents = async (req, res) => {
   try {
-    const events = await Event.find({ participants: req.user._id })
-      .populate('participants', 'name email role')
-      .populate('createdBy', 'name email role')
-      .sort({ createdAt: -1 });
-    return res.status(200).json(events);
+    const events = await Event.find({ participants: req.user._id }).sort({ createdAt: -1 });
+    return res.status(200).json(events.map(publicEvent));
   } catch (error) {
     return res.status(500).json({ message: 'Failed to fetch joined events' });
   }
+};
+
+const getRoster = async (req, res) => {
+  const event = await Event.findById(req.params.id);
+  if (!event) return res.status(404).json({ message: 'Event not found' });
+  if (!canManageResource(req.user, event)) {
+    return res.status(403).json({ message: 'Only the organizer or an admin can view the event roster' });
+  }
+  await event.populate('participants', 'name email role');
+  return res.json(event.participants);
 };
 
 const updateEvent = async (req, res) => {
@@ -122,6 +129,9 @@ const updateEvent = async (req, res) => {
     }
 
     const { title, description, date, location, category } = req.body;
+    if (!canManageResource(req.user, event)) {
+      return res.status(403).json({ message: 'Only the organizer or an admin can edit this event' });
+    }
     if (title !== undefined) event.title = title;
     if (description !== undefined) event.description = description;
     if (date !== undefined) event.date = date;
@@ -146,6 +156,9 @@ const deleteEvent = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
 
+    if (!canManageResource(req.user, event)) {
+      return res.status(403).json({ message: 'Only the organizer or an admin can delete this event' });
+    }
     await Event.findByIdAndDelete(id);
     return res.status(200).json({ message: 'Event deleted successfully' });
   } catch (error) {
@@ -165,6 +178,9 @@ const removeParticipant = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
     
+    if (!canManageResource(req.user, event)) {
+      return res.status(403).json({ message: 'Only the organizer or an admin can manage this roster' });
+    }
     event.participants = event.participants.filter(p => p.toString() !== participantId);
     await event.save();
     
@@ -184,6 +200,7 @@ module.exports = {
   joinEvent,
   getMyEvents,
   getJoinedEvents,
+  getRoster,
   updateEvent,
   deleteEvent,
   removeParticipant,

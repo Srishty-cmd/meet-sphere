@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { API_BASE } from './config';
+import { isStaff } from './roles';
 import './CreateEvent.css';
 
 function getStoredToken() {
@@ -23,7 +24,7 @@ function CreateEvent({ currentUser }) {
   const [loadingCreate, setLoadingCreate] = useState(false);
   const [createMessage, setCreateMessage] = useState(null);
 
-  const isCore = String(currentUser?.role || '').toLowerCase() === 'core';
+  const isCore = isStaff(currentUser);
 
   const handleChange = (event) => {
     const { name, value } = event.target;

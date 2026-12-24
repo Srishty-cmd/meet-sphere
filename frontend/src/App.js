@@ -10,6 +10,7 @@ import Profile from "./Profile";
 import CreateEvent from "./CreateEvent";
 import { getErrorMessage } from "./apiErrors";
 import { API_BASE } from "./config";
+import { canManageResource, isStaff } from "./roles";
 
 const PATH_TO_PAGE = {
   "/": "landing",
@@ -173,6 +174,7 @@ function App() {
   const [dashboardEdit, setDashboardEdit] = useState(null);
   const [dashboardSaving, setDashboardSaving] = useState(false);
   const [dashboardMessage, setDashboardMessage] = useState(null);
+  const [dashboardRoster, setDashboardRoster] = useState(null);
 
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
@@ -450,7 +452,7 @@ function App() {
       );
     }
 
-    if (currentUser?.role !== "core") {
+    if (!isStaff(currentUser)) {
       return (
         <section className="page-section narrow">
           <h2 className="page-title">Create Event</h2>
@@ -548,13 +550,16 @@ function App() {
   const renderDashboard = () => {
     const currentUserId = currentUser?.id;
 
-    const isOwner = (ev) => {
-      const creatorId = ev.createdBy?._id ?? ev.createdBy;
-      return Boolean(
-        currentUserId &&
-        creatorId &&
-        String(currentUserId) === String(creatorId)
-      );
+    const loadRoster = async (id) => {
+      setDashboardRoster(null);
+      try {
+        const { data } = await axios.get(`${API_BASE}/api/events/${id}/roster`, {
+          headers: { Authorization: `Bearer ${getStoredToken()}` },
+        });
+        setDashboardRoster({ id, members: data });
+      } catch (err) {
+        setDashboardMessage({ type: "error", text: getErrorMessage(err, "Could not load the roster.") });
+      }
     };
 
     const toggleExpand = (ev) => {
@@ -569,6 +574,7 @@ function App() {
 
     const toggleParticipants = (ev) => {
       const id = ev._id || ev.id;
+      if (dashboardShowParticipantsId !== id) loadRoster(id);
       setDashboardShowParticipantsId((prev) => (prev === id ? null : id));
       setDashboardShowVolunteersId(null);
       setDashboardShowCoreId(null);
@@ -579,6 +585,7 @@ function App() {
 
     const toggleVolunteers = (ev) => {
       const id = ev._id || ev.id;
+      if (dashboardShowVolunteersId !== id) loadRoster(id);
       setDashboardShowVolunteersId((prev) => (prev === id ? null : id));
       setDashboardShowParticipantsId(null);
       setDashboardShowCoreId(null);
@@ -589,6 +596,7 @@ function App() {
 
     const toggleCore = (ev) => {
       const id = ev._id || ev.id;
+      if (dashboardShowCoreId !== id) loadRoster(id);
       setDashboardShowCoreId((prev) => (prev === id ? null : id));
       setDashboardShowParticipantsId(null);
       setDashboardShowVolunteersId(null);
@@ -606,7 +614,7 @@ function App() {
           headers: { Authorization: `Bearer ${auth}` },
         });
 
-        setEvents(prev => prev.map(e => (e._id || e.id) === eventId ? res.data : e));
+        setDashboardRoster({ id: eventId, members: res.data.participants });
         setDashboardMessage({ type: "success", text: "Participant removed." });
       } catch (err) {
         setDashboardMessage({ type: "error", text: getErrorMessage(err, "Failed to remove participant.") });
@@ -726,8 +734,7 @@ function App() {
               const showingCore = dashboardShowCoreId === id;
               const editing =
                 dashboardEdit && String(dashboardEdit._id) === String(id);
-              const owner = isOwner(ev);
-              const isCore = currentUser?.role === "core";
+              const canManage = canManageResource(currentUser, ev);
 
               return (
                 <div key={id} className="event-card dashboard-event-card">
@@ -748,7 +755,7 @@ function App() {
                   <p>
                     <span>Location:</span> {ev.location}
                   </p>
-                  {isCore && (
+                  {canManage && (
                     <div className="dashboard-actions">
                       <button
                         type="button"
@@ -800,7 +807,7 @@ function App() {
                     </div>
                   )}
 
-                  {!isCore && (
+                  {!canManage && (
                     <div className="dashboard-actions">
                       <button
                         type="button"
@@ -809,37 +816,13 @@ function App() {
                       >
                         {expanded ? "Hide details" : "View details"}
                       </button>
-                      <button
-                        type="button"
-                        className="btn-dashboard btn-dashboard-view"
-                        onClick={() => toggleParticipants(ev)}
-                        style={{ backgroundColor: showingParticipants ? '#cbd5e1' : '#f97316', color: showingParticipants ? '#1e293b' : 'white' }}
-                      >
-                        {showingParticipants ? "Hide Participants" : "View Participants"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-dashboard btn-dashboard-view"
-                        onClick={() => toggleVolunteers(ev)}
-                        style={{ backgroundColor: showingVolunteers ? '#cbd5e1' : '#10b981', color: showingVolunteers ? '#1e293b' : 'white' }}
-                      >
-                        {showingVolunteers ? "Hide Volunteers" : "View Volunteers"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-dashboard btn-dashboard-view"
-                        onClick={() => toggleCore(ev)}
-                        style={{ backgroundColor: showingCore ? '#cbd5e1' : '#8b5cf6', color: showingCore ? '#1e293b' : 'white' }}
-                      >
-                        {showingCore ? "Hide Core" : "View Core"}
-                      </button>
                     </div>
                   )}
 
-                  {(showingParticipants || showingVolunteers || showingCore) && !editing && (
+                  {canManage && dashboardRoster?.id === id && (showingParticipants || showingVolunteers || showingCore) && !editing && (
                     <div className="dashboard-detail">
                       {(() => {
-                        const filteredList = ev.participants ? ev.participants.filter(p => {
+                        const filteredList = dashboardRoster.members.filter(p => {
                           // Catch cases where role is exactly missing and normalize casing
                           const rawRole = p.role ? String(p.role).toLowerCase() : '';
 
@@ -853,7 +836,7 @@ function App() {
                             return rawRole === 'participant' || (rawRole !== 'core' && rawRole !== 'volunteer');
                           }
                           return false;
-                        }) : [];
+                        });
 
                         let titleLabel = "Participants";
                         if (showingVolunteers) titleLabel = "Volunteers";
@@ -875,7 +858,7 @@ function App() {
                                         <span style={{ fontWeight: '600', color: '#1e293b', display: 'block' }}>{p.name || 'Unknown User'} {isMe && '(You)'}</span>
                                         <span style={{ fontSize: '12px', color: '#64748b' }}>{p.email || 'No email provided'} &bull; {p.role || 'user'}</span>
                                       </div>
-                                      {isCore && !isMe && (
+                                      {!isMe && (
                                         <button
                                           onClick={() => handleDashboardRemoveParticipant(id, pId)}
                                           style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: 'none', padding: '6px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}

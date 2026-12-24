@@ -312,17 +312,12 @@ const savePrep = async (req, res) => {
 
 const listMine = async (req, res) => {
   try {
-    if (req.user.role === 'participant') {
-      return res.status(403).json({ message: 'Access denied: Participants cannot view event preps' });
-    }
-    // Allow core and volunteers to see all saved preps in the shared library
-    const filter = {};
-    const list = await EventPrep.find(filter)
-      .sort({ updatedAt: -1 })
+    const query = EventPrep.find()
+      .sort({ updatedAt: -1, _id: -1 })
       .populate('linkedEvent', 'title date location')
       .lean();
-
-    return res.status(200).json(list);
+    if (req.query.view === 'summary') query.select('title createdBy linkedEvent updatedAt');
+    return res.status(200).json(await query);
   } catch (error) {
     return res.status(500).json({ message: 'Failed to list event preps' });
   }
@@ -331,14 +326,7 @@ const listMine = async (req, res) => {
 const getById = async (req, res) => {
   try {
     const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: 'Invalid id' });
-    }
-
-    const doc = await EventPrep.findOne({
-      _id: id,
-      createdBy: req.user._id,
-    })
+    const doc = await EventPrep.findById(id)
       .populate('linkedEvent', 'title date location category')
       .lean();
 
@@ -355,8 +343,8 @@ const getById = async (req, res) => {
 const removePrep = async (req, res) => {
   try {
     const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: 'Invalid id' });
+    if (!isStaff(req.user)) {
+      return res.status(403).json({ message: 'Only staff authors can delete saved event preps' });
     }
 
     const result = await EventPrep.deleteOne({

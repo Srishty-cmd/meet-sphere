@@ -273,3 +273,50 @@ test('two active chat clients can recover persisted history after one reconnects
     sender.disconnect();
   }
 });
+
+test('an organizer can create an event, generate and save a plan and accept a registration', async () => {
+  const [organizer, volunteer, participant] = await User.create(['core', 'volunteer', 'participant'].map(role => ({
+    role, name: `Workflow ${role}`, email: `workflow-${role}@example.test`, password: 'unused',
+  })));
+  const created = await request('/api/events/create', { user: organizer, method: 'POST', body: {
+    title: 'Campus tech talk', description: 'Student organizers host a technology talk', date: '2030-05-06',
+    location: 'Campus', category: 'Talk',
+  } });
+  assert.equal(created.status, 201);
+  const published = await created.json();
+  const createdPlan = await request('/api/event-prep/chat', { user: organizer, method: 'POST', body: {
+    eventName: published.title, eventDetails: 'One speaker and thirty attendees', messages: [],
+  } });
+  assert.equal(createdPlan.status, 200);
+  const { reply, demo } = await createdPlan.json();
+  assert.equal(demo, true);
+  const saved = await request('/api/event-prep/save', { user: organizer, method: 'POST', body: {
+    title: published.title, details: 'Bring extension cords', blueprint: reply, linkedEventId: published._id,
+  } });
+  assert.equal(saved.status, 201);
+  const plan = await saved.json();
+  const summaryPath = '/api/event-prep/mine?view=summary';
+  const detailPath = `/api/event-prep/${plan._id}`;
+  for (const user of [organizer, otherOrganizer, volunteer, admin]) {
+    const list = await request(summaryPath, { user });
+    assert.equal(list.status, 200);
+    const summary = (await list.json()).find(item => item._id === plan._id);
+    assert.equal(summary.linkedEvent._id, published._id);
+    assert.equal(summary.blueprint, undefined);
+    assert.equal(summary.details, undefined);
+    const detail = await request(detailPath, { user });
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).blueprint, reply);
+  }
+  for (const path of [summaryPath, detailPath]) {
+    assert.equal((await request(path, { user: participant })).status, 403);
+    assert.equal((await request(path)).status, 401);
+  }
+  assert.equal((await request(detailPath, { user: volunteer, method: 'DELETE' })).status, 403);
+  assert.equal((await request(detailPath, { user: otherOrganizer, method: 'DELETE' })).status, 404);
+  assert.equal((await request(`/api/events/join/${published._id}`, { user: participant, method: 'POST' })).status, 200);
+  const roster = await request(`/api/events/${published._id}/roster`, { user: organizer });
+  assert.ok((await roster.json()).some(person => person._id === participant.id));
+  assert.equal((await request(detailPath, { user: organizer, method: 'DELETE' })).status, 200);
+  assert.equal((await request(detailPath, { user: volunteer })).status, 404);
+});

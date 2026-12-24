@@ -978,6 +978,7 @@ function App() {
       case "eventPrep":
         return (
           <EventPrep
+            key={currentUser?.id ?? currentUser?._id ?? 'guest'}
             apiBase={API_BASE}
             getToken={getStoredToken}
             getErrorMessage={getErrorMessage}

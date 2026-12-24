@@ -63,16 +63,17 @@ Attachments use the authenticated message attachment route. The public `/uploads
 
 Request validation bounds JSON bodies, auth fields, group creation, event writes, and AI input. The API limits failed logins to 10 per IP per 15 minutes, signups to 10 per IP per hour, and combined AI requests to 8 per authenticated user per minute. These counters live in one API process. At deployment, verify `TRUST_PROXY_HOPS` against the actual trusted proxy path and use a shared rate-limit store if running multiple instances.
 
-## Phase 3 progress
+## Phase 3 status
 
-- Event registration is available on the dashboard. Repeat joins and leaves are idempotent. Participants can hold one registration at a time, including for past events, until they leave, are removed, or the event is deleted. Core, admin and volunteer users can join multiple events. The participant slot is a conditional single-document write, and legacy event rosters are still read without a migration.
+- Event registration (`b95fc3b`) is available on the dashboard. Repeat joins and leaves are idempotent. Participants can hold one registration at a time, including for past events, until they leave, are removed, or the event is deleted. Core, admin and volunteer users can join multiple events. The participant slot is a conditional single-document write, and legacy event rosters are still read without a migration.
 - Verified concurrent joins into different events, repeated joins and leaves, roster/count agreement, and organizer removal using local MongoDB. The frontend dashboard join/leave test and production build passed.
-- On connect or reconnect, chat waits for the room acknowledgement, fetches persisted history, and merges live arrivals and deletions by message ID. An unconfirmed send leaves the draft in place. Verified with two authenticated Socket.IO clients, a frontend overlap/deletion test, and the production build.
+- On connect or reconnect (`a5f0c86`), chat waits for the room acknowledgement, fetches persisted history, and merges live arrivals and deletions by message ID. An unconfirmed send leaves the draft in place. Verified with two authenticated Socket.IO clients, a frontend overlap/deletion test, and the production build. History is fetched in full on reconnect, so long chat histories may benefit from pagination later.
+- Saved Event Prep list and detail both allow volunteers, core, and admins. Participants cannot read the library. Staff authors can delete their own plans. The frontend loads summaries first, fetches a plan on expansion, and allows retrying a failed library load. `/api/event-prep/mine` still returns the full list for existing callers, while `?view=summary` omits notes and blueprint content.
+- Phase 3 verification passed with 9 backend integration tests against local MongoDB, 4 frontend tests, and a production build. The workflow test creates an event, generates a demo blueprint, saves and shares the linked plan, registers a participant, and checks the roster. Live Gemini and browser-to-deployed-app verification remain open.
 
 ## Next work and known gaps
 
-1. Finish Phase 3 by making saved Event Prep list and detail visibility consistent, then verify the organizer's event prep and registration workflow.
-2. Phase 4 covers CI, persistent attachment storage, proxy and origin configuration, and a live smoke check. Validate live Gemini and Jitsi separately. Jitsi is a third-party meeting service, so Socket.IO room eviction does not enforce membership at the meeting provider.
-3. Phase 5 covers recruiter documentation and the demo walkthrough.
+1. Start Phase 4 with CI, persistent attachment storage, proxy and origin configuration, and a live smoke check. Validate live Gemini and Jitsi separately. Jitsi is a third-party meeting service, so Socket.IO room eviction does not enforce membership at the meeting provider.
+2. Phase 5 covers recruiter documentation and the demo walkthrough.
 
 The phase plan tracks work to do. Verify behavior in the current code before marking an item complete.

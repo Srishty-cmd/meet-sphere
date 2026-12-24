@@ -308,8 +308,11 @@ test('an organizer can create an event, generate and save a plan and accept a re
   const { reply, demo } = await createdPlan.json();
   assert.equal(demo, true);
   const saved = await request('/api/event-prep/save', { user: organizer, method: 'POST', body: {
-    title: published.title, details: 'Bring extension cords', blueprint: reply, linkedEventId: published._id,
+    title: published.title, details: 'Bring extension cords', blueprint: reply, linkedEventId: published._id, source: 'template',
   } });
+  assert.equal((await request('/api/event-prep/save', { user: organizer, method: 'POST', body: {
+    title: 'Bad', blueprint: 'x', source: 'forged',
+  } })).status, 400);
   assert.equal(saved.status, 201);
   const plan = await saved.json();
   const summaryPath = '/api/event-prep/mine?view=summary';
@@ -319,6 +322,7 @@ test('an organizer can create an event, generate and save a plan and accept a re
     assert.equal(list.status, 200);
     const summary = (await list.json()).find(item => item._id === plan._id);
     assert.equal(summary.linkedEvent._id, published._id);
+    assert.equal(summary.source, 'template');
     assert.equal(summary.blueprint, undefined);
     assert.equal(summary.details, undefined);
     const detail = await request(detailPath, { user });

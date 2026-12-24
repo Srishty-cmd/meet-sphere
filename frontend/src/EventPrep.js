@@ -22,6 +22,15 @@ function buildInitialUserMessage(eventName, eventDetails) {
   return `Event name: ${eventName.trim()}\n\nOrganizer details / context:\n${details || "(none provided)"}\n\nProduce the full event prep package as specified in your system instructions.`;
 }
 
+function SourceBadge({ source }) {
+  if (source !== 'template' && source !== 'gemini') return null;
+  return (
+    <span className={`event-prep-source event-prep-source--${source}`}>
+      {source === 'template' ? 'Template' : 'Gemini'}
+    </span>
+  );
+}
+
 function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLogin }) {
   const [eventName, setEventName] = useState("");
   const [eventDetails, setEventDetails] = useState("");
@@ -202,6 +211,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
           title: eventName.trim(),
           details: eventDetails,
           blueprint: fullConversation,
+          source: demoMode ? 'template' : 'gemini',
           linkedEventId: linkedEventId || undefined,
         },
         { headers: authHeaders() }
@@ -252,8 +262,8 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
       )}
 
       {demoMode && tokenPresent && (
-        <div className="alert-success event-prep-banner">
-          Demo mode uses a template. Live Gemini responses require server configuration.
+        <div className="alert-success event-prep-banner" role="status">
+          <strong>Template output.</strong> No Gemini key is configured on the server, so this blueprint comes from a built-in template, not a live AI model.
         </div>
       )}
 
@@ -407,6 +417,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
                   >
                     {expandedSavedId === p._id ? "▼" : "▶"}{" "}
                     <strong>{p.title}</strong>
+                    <SourceBadge source={p.source} />
                     <span className="event-prep-saved-date">
                       {new Date(p.updatedAt).toLocaleString()}
                     </span>
@@ -433,6 +444,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
                       <p role="status">Loading prep…</p>
                     ) : (
                       <>
+                        <p className="event-prep-saved-details-label">Source: <SourceBadge source={savedDetail.source} /></p>
                         <p className="event-prep-saved-details-label">Organizer notes</p>
                         <p className="event-prep-saved-details">{savedDetail.details || "—"}</p>
                         <p className="event-prep-saved-details-label">Blueprint</p>

@@ -277,10 +277,14 @@ const savePrep = async (req, res) => {
     if (!isStaff(req.user)) {
       return res.status(403).json({ message: 'Only Core team members are permitted to save blueprints' });
     }
-    const { title, details = '', blueprint, linkedEventId } = req.body ?? {};
+    const { title, details = '', blueprint, linkedEventId, source = 'unknown' } = req.body ?? {};
 
     if (!boundedText(title, 150) || !boundedText(details, 6000, { allowEmpty: true }) || !boundedText(blueprint, 40000)) {
       return res.status(400).json({ message: 'Provide a valid title, organizer notes and blueprint' });
+    }
+
+    if (!['template', 'gemini', 'unknown'].includes(source)) {
+      return res.status(400).json({ message: 'Invalid blueprint source' });
     }
 
     let linkedEvent = null;
@@ -300,6 +304,7 @@ const savePrep = async (req, res) => {
       title: title.trim(),
       details,
       blueprint: blueprint.trim(),
+      source,
       createdBy: req.user._id,
       linkedEvent,
     });
@@ -316,7 +321,7 @@ const listMine = async (req, res) => {
       .sort({ updatedAt: -1, _id: -1 })
       .populate('linkedEvent', 'title date location')
       .lean();
-    if (req.query.view === 'summary') query.select('title createdBy linkedEvent updatedAt');
+    if (req.query.view === 'summary') query.select('title source createdBy linkedEvent updatedAt');
     return res.status(200).json(await query);
   } catch (error) {
     return res.status(500).json({ message: 'Failed to list event preps' });

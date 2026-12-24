@@ -1,6 +1,6 @@
 const express = require('express');
 const multer = require('multer');
-const path = require('path');
+const attachments = require('../utils/groupAttachments');
 const {
   getGroups,
   createGroup,
@@ -10,42 +10,55 @@ const {
   uploadFileMessage,
   removeMember,
   deleteMessage,
+  downloadAttachment,
   groupAiAssist,
 } = require('../controllers/groupController');
 const { protect } = require('../middleware/authMiddleware');
+const { loadGroup, groupMemberOnly, groupManagerOnly } = require('../middleware/groupAccess');
+const validateId = require('../middleware/validateId');
 
 const router = express.Router();
+router.param('id', validateId);
+router.param('memberId', validateId);
+router.param('messageId', validateId);
 
 // Setup Multer for local storage
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, path.join(__dirname, '../uploads/'));
+    attachments.createDirectory().then(() => cb(null, attachments.directory), cb);
   },
   filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, uniqueSuffix + '-' + file.originalname.replace(/\s+/g, '_'));
+    cb(null, attachments.createFileName(file.mimetype));
   }
 });
 
 const fileFilter = (req, file, cb) => {
-  const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/gif', 'video/mp4', 'application/pdf'];
-  if (allowedMimeTypes.includes(file.mimetype)) {
+  if (attachments.fileKinds.has(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Invalid file type. Only JPG, PNG, GIF, MP4 and PDF files are allowed.'), false);
+    cb(Object.assign(new Error('Invalid file type. Only JPG, PNG, GIF, MP4 and PDF files are allowed.'), { status: 415 }));
   }
 };
 
-const upload = multer({ storage: storage, fileFilter: fileFilter, limits: { fileSize: 20 * 1024 * 1024 } }); // 20 MB max
+const upload = multer({ storage, fileFilter, limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 0 } }).single('file');
+
+function parseAttachment(req, res, next) {
+  upload(req, res, (error) => {
+    if (!error) return next();
+    const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : error.status || (error instanceof multer.MulterError ? 400 : 500);
+    return res.status(status).json({ message: status === 500 ? 'Could not process attachment' : error.message });
+  });
+}
 
 router.get('/', protect, getGroups);
 router.post('/ai', protect, groupAiAssist);
 router.post('/create', protect, createGroup);
 router.post('/:id/join', protect, joinGroup);
 router.post('/:id/leave', protect, leaveGroup);
-router.delete('/:id/members/:memberId', protect, removeMember);
-router.get('/:id/messages', protect, getMessages);
-router.post('/:id/messages/upload', protect, upload.single('file'), uploadFileMessage);
-router.delete('/:id/messages/:messageId', protect, deleteMessage);
+router.delete('/:id/members/:memberId', protect, loadGroup, groupManagerOnly, removeMember);
+router.get('/:id/messages', protect, loadGroup, groupMemberOnly, getMessages);
+router.post('/:id/messages/upload', protect, loadGroup, groupMemberOnly, parseAttachment, uploadFileMessage);
+router.get('/:id/messages/:messageId/attachment', protect, loadGroup, groupMemberOnly, downloadAttachment);
+router.delete('/:id/messages/:messageId', protect, loadGroup, groupManagerOnly, deleteMessage);
 
 module.exports = router;

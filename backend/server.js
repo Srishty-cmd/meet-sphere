@@ -2,7 +2,6 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-const path = require('path');
 require('./config/env');
 const connectDB = require('./config/db');
 const eventRoutes = require('./routes/eventRoutes');
@@ -27,7 +26,6 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json());
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 app.get('/', (req, res) => {
   res.json({ message: 'Community Event Platform API is running' });

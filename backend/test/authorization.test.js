@@ -1,18 +1,33 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
+const { mkdtempSync } = require('node:fs');
+const { readdir, rm } = require('node:fs/promises');
+const { createServer } = require('node:http');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
 const { after, before, test } = require('node:test');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { Server } = require('socket.io');
+const { io: connectSocket } = require('socket.io-client');
 const { JWT_SECRET } = require('../config/env');
 const Event = require('../models/Event');
 const User = require('../models/User');
+const Group = require('../models/Group');
+const Message = require('../models/Message');
 const eventRoutes = require('../routes/eventRoutes');
+const attachChatSocket = require('../sockets/chatSocket');
+const { setIo, groupRoom } = require('../utils/socketHub');
+
+const uploadDir = mkdtempSync(path.join(tmpdir(), 'meetsphere-test-uploads-'));
+process.env.GROUP_UPLOAD_DIR = uploadDir;
+const groupRoutes = require('../routes/groupRoutes');
 
 const testDatabase = `meetsphere_test_${randomUUID().replaceAll('-', '')}`;
-let mongo, server, base, owner, otherOrganizer, attendee, admin, event;
+let mongo, server, io, base, owner, otherOrganizer, attendee, admin, event, group;
 
 before(async () => {
   if (!process.env.TEST_MONGO_URI) mongo = await MongoMemoryServer.create();
@@ -26,20 +41,27 @@ before(async () => {
     title: 'Campus workshop', description: 'A test event', category: 'Workshop',
     location: 'Campus', date: new Date('2030-05-01'), createdBy: owner._id, participants: [attendee._id],
   });
+  group = await Group.create({ name: 'Planning team', createdBy: owner._id, members: [owner._id, attendee._id] });
 
   const app = express();
   app.use(express.json());
   app.use('/api/events', eventRoutes);
-  server = app.listen(0, '127.0.0.1');
+  app.use('/api/groups', groupRoutes);
+  server = createServer(app);
+  io = new Server(server);
+  setIo(io);
+  attachChatSocket(io);
+  server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
 after(async () => {
-  if (server) await new Promise(resolve => server.close(resolve));
+  if (io) await io.close();
   if (mongoose.connection.name === testDatabase) await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
   await mongo?.stop();
+  await rm(uploadDir, { recursive: true, force: true });
 });
 
 const token = (user) => jwt.sign({ id: String(user._id) }, JWT_SECRET, { expiresIn: '5m' });
@@ -47,8 +69,9 @@ const token = (user) => jwt.sign({ id: String(user._id) }, JWT_SECRET, { expires
 function request(path, { user, method = 'GET', body } = {}) {
   const headers = {};
   if (user) headers.Authorization = `Bearer ${token(user)}`;
-  if (body) headers['Content-Type'] = 'application/json';
-  return fetch(`${base}${path}`, { method, headers, body: JSON.stringify(body) });
+  const form = body instanceof FormData;
+  if (body && !form) headers['Content-Type'] = 'application/json';
+  return fetch(`${base}${path}`, { method, headers, body: form ? body : JSON.stringify(body) });
 }
 
 test('public event responses expose a count and omit the roster', async () => {
@@ -60,6 +83,69 @@ test('public event responses expose a count and omit the roster', async () => {
     assert.equal(entry.participantCount, 1);
     assert.equal(Object.hasOwn(entry, 'participants'), false);
     assert.equal(JSON.stringify(entry).includes('@example.test'), false);
+  }
+});
+
+function attachmentForm(contents) {
+  const form = new FormData();
+  form.append('file', new Blob([contents], { type: 'application/pdf' }), 'agenda.pdf');
+  return form;
+}
+
+test('group history and attachment access require membership before file handling', async () => {
+  const messages = `/api/groups/${group.id}/messages`;
+  const contents = '%PDF-1.4\n%%EOF\n';
+  assert.equal((await request(messages)).status, 401);
+  assert.equal((await request(messages, { user: otherOrganizer })).status, 403);
+  assert.equal((await request(`${messages}/upload`, {
+    user: otherOrganizer, method: 'POST', body: attachmentForm(contents),
+  })).status, 403);
+  assert.equal((await request(`${messages}/upload`, {
+    user: attendee, method: 'POST', body: attachmentForm('Example text'),
+  })).status, 415);
+
+  const upload = await request(`${messages}/upload`, {
+    user: attendee, method: 'POST', body: attachmentForm(contents),
+  });
+  assert.equal(upload.status, 201);
+  const message = await upload.json();
+  const attachment = `${messages}/${message._id}/attachment`;
+  assert.equal((await readdir(uploadDir)).length, 1);
+  assert.equal((await request(message.fileUrl)).status, 404);
+  assert.equal((await request(attachment, { user: otherOrganizer })).status, 403);
+  const download = await request(attachment, { user: attendee });
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-disposition'), /^attachment/);
+  assert.equal(await download.text(), contents);
+  assert.equal((await request(`${messages}/${message._id}`, { user: otherOrganizer, method: 'DELETE' })).status, 403);
+  assert.equal((await request(`${messages}/${message._id}`, { user: admin, method: 'DELETE' })).status, 200);
+  assert.equal((await request(attachment, { user: attendee })).status, 404);
+  assert.deepEqual(await readdir(uploadDir), []);
+});
+
+test('group moderation revokes access to live rooms and chat history', { timeout: 10000 }, async () => {
+  const socket = connectSocket(base, { auth: { token: token(attendee) }, reconnection: false, transports: ['websocket'] });
+  try {
+    await once(socket, 'connect');
+    assert.deepEqual(await socket.timeout(2000).emitWithAck('joinRoom', group.id), { ok: true });
+    assert.equal((await io.in(groupRoom(group.id)).fetchSockets()).length, 1);
+    const received = once(socket, 'message');
+    socket.emit('sendMessage', { groupId: group.id, text: 'Agenda confirmed' });
+    assert.equal((await received)[0].sender._id, attendee.id);
+    const member = `/api/groups/${group.id}/members/${attendee.id}`;
+    assert.equal((await request(member, { user: otherOrganizer, method: 'DELETE' })).status, 403);
+    const revoked = once(socket, 'groupAccessRevoked');
+    assert.equal((await request(member, { user: owner, method: 'DELETE' })).status, 200);
+    assert.deepEqual(await revoked, [group.id]);
+    assert.equal((await io.in(groupRoom(group.id)).fetchSockets()).length, 0);
+    assert.deepEqual(await socket.timeout(2000).emitWithAck('joinRoom', group.id), { ok: false });
+    const refused = once(socket, 'chatError');
+    socket.emit('sendMessage', { groupId: group.id, text: 'Post-removal message' });
+    await refused;
+    assert.equal(await Message.countDocuments({ groupId: group.id }), 1);
+    assert.equal((await request(`/api/groups/${group.id}/messages`, { user: attendee })).status, 403);
+  } finally {
+    socket.disconnect();
   }
 });
 

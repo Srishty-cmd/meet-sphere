@@ -1,7 +1,9 @@
 const Group = require('../models/Group');
 const { isStaff } = require('../utils/roles');
-const { emitToGroup } = require('../utils/socketHub');
+const { emitToGroup, revokeGroupAccess } = require('../utils/socketHub');
 const Message = require('../models/Message');
+const { belongsToGroup } = require('../middleware/groupAccess');
+const attachments = require('../utils/groupAttachments');
 const {
   hasGeminiKey,
   callGeminiChat,
@@ -15,8 +17,8 @@ const GROUP_AI_SYSTEM =
 const getGroups = async (req, res) => {
   try {
     const groups = await Group.find()
-      .populate('createdBy', 'name email role')
-      .populate('members', 'name email role')
+      .populate('createdBy', 'name role')
+      .populate('members', 'name role')
       .sort({ createdAt: -1 });
     res.status(200).json(groups);
   } catch (error) {
@@ -40,8 +42,8 @@ const createGroup = async (req, res) => {
       members: [req.user._id],
     });
 
-    await newGroup.populate('createdBy', 'name email role');
-    await newGroup.populate('members', 'name email role');
+    await newGroup.populate('createdBy', 'name role');
+    await newGroup.populate('members', 'name role');
 
     res.status(201).json(newGroup);
   } catch (error) {
@@ -49,20 +51,13 @@ const createGroup = async (req, res) => {
   }
 };
 
-// Join group (Core or Volunteer)
+// Listed groups are open to authenticated users.
 const joinGroup = async (req, res) => {
   try {
     const { id } = req.params;
-    const group = await Group.findById(id);
+    const group = await Group.findByIdAndUpdate(id, { $addToSet: { members: req.user._id } }, { returnDocument: 'after' })
+      .populate('createdBy members', 'name role');
     if (!group) return res.status(404).json({ message: 'Group not found' });
-
-    if (!group.members.some(m => m.toString() === req.user._id.toString())) {
-      group.members.push(req.user._id);
-      await group.save();
-    }
-    
-    await group.populate('createdBy', 'name email role');
-    await group.populate('members', 'name email role');
     
     res.status(200).json({ message: 'Joined group successfully', group });
   } catch (error) {
@@ -74,14 +69,10 @@ const joinGroup = async (req, res) => {
 const leaveGroup = async (req, res) => {
   try {
     const { id } = req.params;
-    const group = await Group.findById(id);
+    const group = await Group.findByIdAndUpdate(id, { $pull: { members: req.user._id } }, { returnDocument: 'after' });
     if (!group) return res.status(404).json({ message: 'Group not found' });
-
-    group.members = group.members.filter(m => m.toString() !== req.user._id.toString());
-    await group.save();
-    
-    await group.populate('createdBy', 'name email role');
-    await group.populate('members', 'name email role');
+    revokeGroupAccess(group.id, req.user._id);
+    await group.populate('createdBy members', 'name role');
     
     res.status(200).json({ message: 'Left group successfully', group });
   } catch (error) {
@@ -93,7 +84,7 @@ const leaveGroup = async (req, res) => {
 const getMessages = async (req, res) => {
   try {
     const { id } = req.params;
-    const messages = await Message.find({ groupId: id }).populate('sender', 'name email role').sort({ createdAt: 1 });
+    const messages = await Message.find({ groupId: id }).populate('sender', 'name role').sort({ createdAt: 1 });
     res.status(200).json(messages);
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch messages' });
@@ -102,17 +93,19 @@ const getMessages = async (req, res) => {
 
 // Upload a file and create a message
 const uploadFileMessage = async (req, res) => {
+  let saved = false;
   try {
-    const { id } = req.params;
+    const { id } = req.group;
     if (!req.file) {
       return res.status(400).json({ message: 'No file uploaded' });
     }
 
-    const { mimetype, filename, originalname } = req.file;
-    let fileType = 'none';
-    if (mimetype.startsWith('image/')) fileType = 'image';
-    else if (mimetype.startsWith('video/')) fileType = 'video';
-    else if (mimetype === 'application/pdf') fileType = 'pdf';
+    const { filename, originalname } = req.file;
+    if (!(await belongsToGroup(id, req.user._id))) {
+      return res.status(403).json({ message: 'Group membership required' });
+    }
+    const fileType = await attachments.getFileType(req.file);
+    if (!fileType) return res.status(415).json({ message: 'Attachment content does not match its file type' });
 
     const fileUrl = `/uploads/${filename}`;
 
@@ -125,36 +118,41 @@ const uploadFileMessage = async (req, res) => {
       originalFileName: originalname,
     });
 
-    const populatedMsg = await Message.findById(newMessage._id).populate('sender', 'name email role');
+    saved = true;
+    const populatedMsg = await newMessage.populate('sender', 'name role');
     
     emitToGroup(id, 'message', populatedMsg);
     res.status(201).json(populatedMsg);
   } catch (error) {
     res.status(500).json({ message: 'Failed to upload file message' });
+  } finally {
+    if (!saved) await attachments.removeFile(req.file?.filename);
   }
+};
+
+const downloadAttachment = async (req, res, next) => {
+  const message = await Message.findOne({ _id: req.params.messageId, groupId: req.group._id });
+  const name = attachments.getStoredName(message?.fileUrl);
+  if (!name) return res.status(404).json({ message: 'Attachment not found' });
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
+  return res.download(name, message.originalFileName || name, { root: attachments.directory, cacheControl: false }, (error) => {
+    if (!error) return;
+    if (error.status === 404 && !res.headersSent) return res.status(404).json({ message: 'Attachment not found' });
+    return next(error);
+  });
 };
 
 // Remove a participant (Core only)
 const removeMember = async (req, res) => {
   try {
-    if (!isStaff(req.user)) {
-      return res.status(403).json({ message: 'Only Core members can remove participants' });
-    }
     const { id, memberId } = req.params;
-    const group = await Group.findById(id);
-    if (!group) return res.status(404).json({ message: 'Group not found' });
-
-    if (req.user._id.toString() === memberId) {
+    if (req.user._id.equals(memberId.toLowerCase())) {
       return res.status(400).json({ message: 'Use leave group to remove yourself' });
     }
-
-    group.members = group.members.filter(m => m.toString() !== memberId);
-    await group.save();
-    
-    await group.populate('createdBy', 'name email role');
-    await group.populate('members', 'name email role');
-    
-    emitToGroup(id, 'memberRemoved', memberId);
+    const group = await Group.findByIdAndUpdate(id, { $pull: { members: memberId } }, { returnDocument: 'after' });
+    if (!group) return res.status(404).json({ message: 'Group not found' });
+    revokeGroupAccess(group.id, memberId.toLowerCase());
+    await group.populate('createdBy members', 'name role');
     res.status(200).json({ message: 'Removed participant successfully', group });
   } catch (error) {
     res.status(500).json({ message: 'Failed to remove participant' });
@@ -164,21 +162,13 @@ const removeMember = async (req, res) => {
 // Delete a message (Core only)
 const deleteMessage = async (req, res) => {
   try {
-    if (!isStaff(req.user)) {
-      return res.status(403).json({ message: 'Only Core members can delete messages' });
-    }
-    const { id, messageId } = req.params;
-
-    const message = await Message.findOne({ _id: messageId, groupId: id });
+    const { messageId } = req.params;
+    const message = await Message.findOneAndDelete({ _id: messageId, groupId: req.group._id });
     if (!message) return res.status(404).json({ message: 'Message not found in this group' });
 
-    await Message.deleteOne({ _id: messageId });
-    
-    // In a real production app we'd also unlink the uploaded file from the file system
-    // if the message contained a fileUrl, but this is fine for now.
-
-    emitToGroup(id, 'messageDeleted', messageId);
-    res.status(200).json({ message: 'Message deleted successfully', messageId });
+    await attachments.removeFile(attachments.getStoredName(message.fileUrl));
+    emitToGroup(req.group.id, 'messageDeleted', message.id);
+    res.status(200).json({ message: 'Message deleted successfully', messageId: message.id });
   } catch (error) {
     res.status(500).json({ message: 'Failed to delete message' });
   }
@@ -223,6 +213,7 @@ module.exports = {
   leaveGroup,
   getMessages,
   uploadFileMessage,
+  downloadAttachment,
   removeMember,
   deleteMessage,
   groupAiAssist,

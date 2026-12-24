@@ -1,18 +1,15 @@
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const User = require('../models/User');
-const Group = require('../models/Group');
 const Message = require('../models/Message');
 const { JWT_SECRET } = require('../config/env');
+const { belongsToGroup } = require('../middleware/groupAccess');
+const { groupRoom, userRoom } = require('../utils/socketHub');
 
 const MAX_MESSAGE_LENGTH = 4000;
 
-async function isGroupMember(groupId, user) {
-  if (!mongoose.Types.ObjectId.isValid(groupId)) return false;
-  const group = await Group.findById(groupId).select('members');
-  if (!group) return false;
-  if (user.role === 'admin') return true;
-  return group.members.some((m) => String(m) === String(user._id));
+function normalizeGroupId(groupId) {
+  return mongoose.isObjectIdOrHexString(groupId) ? String(groupId).toLowerCase() : null;
 }
 
 function attachChatSocket(io) {
@@ -32,33 +29,46 @@ function attachChatSocket(io) {
   });
 
   io.on('connection', (socket) => {
-    socket.on('joinRoom', async (groupId) => {
+    socket.join(userRoom(socket.user._id));
+    socket.on('joinRoom', async (requestedId, acknowledge) => {
+      const fail = (message) => {
+        if (typeof acknowledge === 'function') acknowledge({ ok: false });
+        socket.emit('chatError', { message });
+      };
       try {
-        if (!(await isGroupMember(groupId, socket.user))) {
-          return socket.emit('chatError', { message: 'You are not a member of this group' });
+        const groupId = normalizeGroupId(requestedId);
+        if (!groupId || !(await belongsToGroup(groupId, socket.user._id))) {
+          return fail('You are not a member of this group');
         }
-        return socket.join(String(groupId));
+        const room = groupRoom(groupId);
+        await socket.join(room);
+        // Recheck in case membership changed while the room join was in progress.
+        if (!(await belongsToGroup(groupId, socket.user._id))) {
+          await socket.leave(room);
+          return fail('You are not a member of this group');
+        }
+        if (typeof acknowledge === 'function') acknowledge({ ok: true });
       } catch (err) {
-        return socket.emit('chatError', { message: 'Could not join the group chat' });
+        return fail('Could not join the group chat');
       }
     });
 
     socket.on('sendMessage', async (data) => {
       try {
-        const groupId = data && String(data.groupId);
+        const groupId = normalizeGroupId(data?.groupId);
         const text = data && typeof data.text === 'string' ? data.text.trim() : '';
         if (!text) return undefined;
         if (text.length > MAX_MESSAGE_LENGTH) {
           return socket.emit('chatError', { message: 'Message is too long' });
         }
-        if (!(await isGroupMember(groupId, socket.user))) {
+        if (!groupId || !(await belongsToGroup(groupId, socket.user._id))) {
           return socket.emit('chatError', { message: 'You are not a member of this group' });
         }
 
         // The sender always comes from the verified token, never from the client.
         const newMsg = await Message.create({ groupId, sender: socket.user._id, text });
-        const populated = await Message.findById(newMsg._id).populate('sender', 'name email role');
-        return io.to(groupId).emit('message', populated);
+        const populated = await newMsg.populate('sender', 'name role');
+        return io.to(groupRoom(groupId)).emit('message', populated);
       } catch (err) {
         console.error('sendMessage error:', err.message);
         return socket.emit('chatError', { message: 'Failed to send message' });

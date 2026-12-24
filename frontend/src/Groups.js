@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import io from 'socket.io-client';
 import { JitsiMeeting } from '@jitsi/react-sdk';
+import { canManageResource, isStaff } from './roles';
 import './Groups.css';
 
 function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLogin }) {
@@ -19,6 +20,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   const fileInputRef = useRef(null);
   const socketRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const activeGroupId = activeGroup?._id;
 
   const authHeaders = () => {
     const token = getToken();
@@ -46,22 +48,25 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   }, [apiBase, getToken]);
 
   useEffect(() => {
-    if (activeGroup) {
-      socketRef.current = io(apiBase, { auth: { token: getToken() } });
-      socketRef.current.on('chatError', (e) => setError(e.message));
-      socketRef.current.on('connect_error', (e) => setError(`Chat connection failed: ${e.message}`));
-      socketRef.current.emit('joinRoom', activeGroup._id);
+    if (activeGroupId) {
+      const socket = io(apiBase, { auth: { token: getToken() } });
+      const request = new AbortController();
+      socketRef.current = socket;
+      setMessages([]);
+      socket.on('chatError', (e) => setError(e.message));
+      socket.on('connect_error', (e) => setError(`Chat connection failed: ${e.message}`));
+      socket.on('connect', () => socket.emit('joinRoom', activeGroupId));
 
-      socketRef.current.on('message', (msg) => {
+      socket.on('message', (msg) => {
         setMessages((prev) => [...prev, msg]);
         scrollToBottom();
       });
 
-      socketRef.current.on('messageDeleted', (messageId) => {
+      socket.on('messageDeleted', (messageId) => {
         setMessages((prev) => prev.filter(m => m._id !== messageId));
       });
 
-      socketRef.current.on('memberRemoved', (memberId) => {
+      socket.on('memberRemoved', (memberId) => {
         fetchGroups();
         setActiveGroup(prev => {
           if (!prev) return prev;
@@ -72,22 +77,36 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         });
       });
 
+      socket.on('groupAccessRevoked', (groupId) => {
+        if (groupId !== activeGroupId) return;
+        request.abort();
+        setMessages([]);
+        setShowMeeting(false);
+        setShowMembers(false);
+        setActiveGroup(null);
+        fetchGroups();
+      });
+
       const fetchMessages = async () => {
         try {
-          const res = await axios.get(`${apiBase}/api/groups/${activeGroup._id}/messages`, { headers: authHeaders() });
+          const res = await axios.get(`${apiBase}/api/groups/${activeGroupId}/messages`, {
+            headers: authHeaders(), signal: request.signal,
+          });
           setMessages(res.data);
           scrollToBottom();
         } catch (err) {
-          console.error('Fetch messages failed');
+          if (!request.signal.aborted) setError(getErrorMessage(err, 'Could not load messages.'));
         }
       };
       fetchMessages();
 
       return () => {
-        socketRef.current.disconnect();
+        request.abort();
+        socket.disconnect();
+        socketRef.current = null;
       };
     }
-  }, [activeGroup, apiBase]);
+  }, [activeGroupId, apiBase, getToken]);
 
   const scrollToBottom = () => {
     setTimeout(() => {
@@ -210,9 +229,8 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     }
   };
 
-  const rawRole = String(currentUser?.role || '').toLowerCase();
-  const isCore = rawRole === 'core';
-  const isParticipant = rawRole === 'participant';
+  const canCreate = isStaff(currentUser);
+  const canModerate = activeGroup && canManageResource(currentUser, activeGroup);
 
   if (!currentUser) {
     return (
@@ -224,12 +242,20 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     );
   }
 
-  const renderFileAttachment = (msg) => {
-    const serverUrl = apiBase;
-    if (msg.fileType === 'image') return <img src={`${serverUrl}${msg.fileUrl}`} alt="attachment" className="chat-img-attachment" />;
-    if (msg.fileType === 'video') return <video src={`${serverUrl}${msg.fileUrl}`} controls className="chat-video-attachment" />;
-    if (msg.fileType === 'pdf') return <a href={`${serverUrl}${msg.fileUrl}`} target="_blank" rel="noreferrer" className="chat-file-attachment">⬇️ Download PDF: {msg.originalFileName}</a>;
-    return null;
+  const downloadAttachment = async (msg) => {
+    try {
+      const { data } = await axios.get(`${apiBase}/api/groups/${activeGroupId}/messages/${msg._id}/attachment`, {
+        headers: authHeaders(), responseType: 'blob',
+      });
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = msg.originalFileName || 'attachment';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Could not download the attachment.'));
+    }
   };
 
   if (activeGroup) {
@@ -237,7 +263,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
       return (
         <div className="meeting-container">
           <button className="leave-meeting-btn" onClick={() => setShowMeeting(false)}>
-            {isCore ? "End Meeting" : "Leave Meeting"}
+            {canModerate ? "End Meeting" : "Leave Meeting"}
           </button>
           <JitsiMeeting
             roomName={`MeetSphere-Group-${activeGroup._id}`}
@@ -267,7 +293,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
             </div>
           </div>
           <button className="jitsi-launch-btn" onClick={() => setShowMeeting(true)}>
-            {isCore ? '📹 Host Video Meeting' : '📹 Join Video Meeting'}
+            {canModerate ? '📹 Host Video Meeting' : '📹 Join Video Meeting'}
           </button>
         </div>
         
@@ -279,7 +305,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
               <div key={idx} className={`chat-bubble ${senderId === currentId ? 'my-msg' : 'their-msg'}`}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div className="chat-bubble-sender">{m.sender?.name || 'User'}</div>
-                  {isCore && (
+                  {canModerate && (
                     <button 
                       onClick={() => handleDeleteMessage(m._id)}
                       style={{ background: 'none', border: 'none', color: senderId === currentId ? 'rgba(255,255,255,0.7)' : '#ef4444', fontSize: '13px', cursor: 'pointer', padding: '0 0 0 8px' }}
@@ -290,7 +316,11 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
                   )}
                 </div>
                 {m.text && <div className="chat-bubble-text">{m.text}</div>}
-                {m.fileUrl && renderFileAttachment(m)}
+                {m.fileUrl && (
+                  <button type="button" className="chat-file-attachment" onClick={() => downloadAttachment(m)}>
+                    Download {m.originalFileName || 'attachment'}
+                  </button>
+                )}
               </div>
             );
           })}
@@ -320,7 +350,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
                           {m.role || 'user'}
                         </span>
                       </div>
-                      {isCore && currentId !== mId && (
+                      {canModerate && currentId !== mId && (
                          <button 
                            onClick={() => handleRemoveMember(mId)}
                            style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: 'none', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
@@ -369,7 +399,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
       {error && <div className="alert-error" style={{ marginBottom: '20px' }}>{error}</div>}
 
-      {isCore && (
+      {canCreate && (
         <form className="create-group-form glass-card" onSubmit={handleCreateGroup}>
           <h3>Create New Group</h3>
           <input type="text" placeholder="Group Name" value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} required />

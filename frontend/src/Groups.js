@@ -459,7 +459,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
                 e.target.style.height = '48px';
                 e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
               }} 
-              placeholder="Type your message... (Start with @ai to ask the AI Assistant)" 
+              placeholder="Type your message... (Start with @ai to ask the AI Assistant, or type @ai summarize)" 
             />
             <button type="submit" className="send-btn" aria-label="Send message" disabled={!messageInput.trim() || sending || chatStatus !== 'ready'}>
               ➤

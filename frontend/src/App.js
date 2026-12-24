@@ -922,6 +922,16 @@ function App() {
                       <p className="dashboard-detail-meta">
                         <span>Category:</span> {ev.category}
                       </p>
+                      {ev.schedule?.length > 0 && (
+                        <div className="dashboard-schedule">
+                          <p className="dashboard-detail-meta"><span>Schedule:</span></p>
+                          <ul>
+                            {ev.schedule.map((slot, index) => (
+                              <li key={`${slot.time}-${index}`}><strong>{slot.time}</strong> {slot.title}{slot.notes && ` — ${slot.notes}`}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   )}
 

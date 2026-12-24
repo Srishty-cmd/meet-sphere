@@ -35,6 +35,9 @@ const eventSchema = new mongoose.Schema(
     capacity: { type: Number, min: 1, max: 100000, default: null },
     seatsTaken: { type: Number, min: 0, default: 0 },
     waitlist: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // Organizer-approved plan. The schedule is public; tasks are for staff and volunteers.
+    schedule: [{ _id: false, time: String, title: String, notes: String }],
+    tasks: [{ _id: false, title: String, detail: String }],
     checkIns: [{
       _id: false,
       user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

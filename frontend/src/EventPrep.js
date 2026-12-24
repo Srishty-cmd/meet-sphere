@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "./EventPrep.css";
 import { isStaff } from "./roles";
+import PlanAssistant from "./PlanAssistant";
 
 function recentConversation(thread) {
   const encoder = new TextEncoder();
@@ -387,6 +388,10 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
           Access Denied. Participants do not have access to the Event Prep library.
         </div>
       ) : null}
+
+      {isCore && tokenPresent && (
+        <PlanAssistant apiBase={apiBase} events={myEvents} getToken={getToken} getErrorMessage={getErrorMessage} />
+      )}
 
       {tokenPresent && canReadLibrary && (
         <div className="event-prep-saved">

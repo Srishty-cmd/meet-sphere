@@ -34,7 +34,7 @@ function convertMessagesForGemini(messages) {
   return { contents, systemInstruction };
 }
 
-async function callGeminiChat(messages, { maxOutputTokens = 4096 } = {}) {
+async function callGeminiChat(messages, { maxOutputTokens = 4096, json = false } = {}) {
   if (!hasGeminiKey()) {
     throw new GeminiClientError(
       'Gemini is not configured on the server. Set GEMINI_API_KEY in the backend .env file.',
@@ -45,7 +45,7 @@ async function callGeminiChat(messages, { maxOutputTokens = 4096 } = {}) {
   const apiKey = process.env.GEMINI_API_KEY.trim();
   const { contents, systemInstruction } = convertMessagesForGemini(messages);
 
-  const body = { contents, generationConfig: { maxOutputTokens } };
+  const body = { contents, generationConfig: { maxOutputTokens, ...(json ? { responseMimeType: 'application/json' } : {}) } };
   if (systemInstruction) {
     body.system_instruction = systemInstruction;
   }

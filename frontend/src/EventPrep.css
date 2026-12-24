@@ -414,3 +414,10 @@ body.dark-mode .event-prep-delete {
 }
 .event-prep-source--template { background: #fef3c7; color: #92400e; }
 .event-prep-source--gemini { background: #dbeafe; color: #1e40af; }
+
+.plan-assistant { margin: 20px 0; }
+.plan-hint { font-size: 0.9rem; opacity: 0.8; }
+.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.plan-items { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.plan-items li { display: flex; justify-content: space-between; gap: 12px; }
+.plan-source { font-size: 0.9rem; }

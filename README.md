@@ -22,6 +22,16 @@ Open the URL printed in the terminal, normally `http://127.0.0.1:5055/login`. Th
 
 Use separate browser profiles or a normal and private window to see chat update for two signed-in users. The [walkthrough and interview notes](docs/demo.md) cover the flow in about 90 seconds. The demo runs locally.
 
+## Screenshots
+
+| Landing | Event catalog |
+| --- | --- |
+| ![Landing page](docs/assets/landing.jpg) | ![Event catalog](docs/assets/event-catalog.jpg) |
+
+| Group chat | Saved Event Prep |
+| --- | --- |
+| ![Group chat](docs/assets/group-chat.jpg) | ![Saved Event Prep](docs/assets/saved-event-prep.jpg) |
+
 ## Architecture
 
 ```mermaid

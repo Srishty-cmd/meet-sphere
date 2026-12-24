@@ -33,7 +33,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   const [chatAttempt, setChatAttempt] = useState(0);
   const fileInputRef = useRef(null);
   const socketRef = useRef(null);
-  const messagesEndRef = useRef(null);
+  const messagesRef = useRef(null);
   const activeGroupId = activeGroup?._id;
 
   const authHeaders = () => {
@@ -160,7 +160,8 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   }, [activeGroupId, apiBase, getToken, getErrorMessage, chatAttempt]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+    const container = messagesRef.current;
+    if (container) container.scrollTop = container.scrollHeight;
   }, [messages]);
 
   const handleCreateGroup = async (e) => {
@@ -362,7 +363,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
           </div>
         )}
         {error && <div role="alert" className="alert-error">{error}</div>}
-        <div className="chat-messages">
+        <div className="chat-messages" ref={messagesRef}>
           {messages.map((m) => {
             const currentId = currentUser.id || currentUser._id;
             const senderId = m.sender?._id || m.sender?.id || m.sender;
@@ -389,7 +390,6 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
               </div>
             );
           })}
-          <div ref={messagesEndRef} />
         </div>
 
         {showMembers && (

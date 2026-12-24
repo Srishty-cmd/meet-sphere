@@ -625,6 +625,8 @@ body.dark-mode { background: #020617; color: #f8fafc; }
 
 .dark-mode .page-title { color: #f8fafc; }
 .dark-mode .page-subtitle { color: #94a3b8; }
+.app-shell.bg-slate-950 .page-title { color: #f8fafc; }
+.app-shell.bg-slate-950 .page-subtitle { color: #a5b4cf; }
 .dark-mode .link-button { color: #a78bfa; }
 .dark-mode .link-button:hover { color: #93c5fd; }
 .dark-mode .dashboard-next-step { background: rgba(30, 41, 59, 0.6); border-color: rgba(51, 65, 85, 0.5); }

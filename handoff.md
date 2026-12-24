@@ -80,9 +80,14 @@ Request validation bounds JSON bodies, auth fields, group creation, event writes
 - GitHub Actions passed on the deployment commit ([push run](https://github.com/Srishty-cmd/meet-sphere/actions/runs/51541352002)). The CI follow-up switches checkout and setup to their Node 24 actions after the first green run reported the Node 20 deprecation warning.
 - Live check against `https://meet-sphere-54yj.onrender.com` returned HTTP 200 with MongoDB connected at `/api/health` and HTTP 404 at `/login`. The deployed endpoint does not serve the proposed same-origin frontend. The Render dashboard opened to sign-in, and no deploy hook was available. No hosted service configuration was changed.
 
+## Phase 5 progress
+
+- `npm run demo:local` starts the production build on loopback with temporary MongoDB data and three synthetic accounts. It deliberately uses demo-mode planning and cleans up its own database on normal shutdown.
+- The landing page and home screen now show implemented features and real event data. The README describes the architecture and local demo, and [docs/demo.md](docs/demo.md) contains a timed walkthrough, résumé bullets, and interview prompts.
+- The running local production demo passed with all three seeded logins, template generation and save, shared plan access, participant registration, organizer roster access, and a real-time message between two authenticated clients. All 10 backend tests, 5 frontend tests, and the frontend build also passed locally.
+
 ## Next work and known gaps
 
-1. Deploy the verified branch to an authorized Render service or preview with the intended MongoDB connection and origin settings. Run `npm run smoke:deploy` with both `SMOKE_URL` and `SMOKE_REVISION` after deployment. Verify the authenticated demo, live Gemini if enabled, and Jitsi separately. Socket.IO room eviction does not enforce membership at the meeting provider.
-2. Phase 5 covers recruiter documentation and the demo walkthrough.
+1. Deployment is on hold at the user's request. When requested, use an authorized Render service or preview and verify the intended revision, configuration, Gemini if enabled, and Jitsi. Socket.IO room eviction does not enforce membership at the meeting provider.
 
 The phase plan tracks work to do. Verify behavior in the current code before marking an item complete.

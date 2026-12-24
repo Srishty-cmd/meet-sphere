@@ -8,7 +8,10 @@ function Home({ currentUser, events = [] }) {
   const [showExploreModal, setShowExploreModal] = useState(false);
   const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
 
-  const upcomingEvent = events.length > 0 ? events[0] : null;
+  const upcomingEvent = events.reduce((next, event) => {
+    const starts = new Date(event.date);
+    return starts >= new Date() && (!next || starts < new Date(next.date)) ? event : next;
+  }, null);
 
   return (
     <div className="home-dashboard-wrapper">
@@ -72,26 +75,13 @@ function Home({ currentUser, events = [] }) {
                 <p className="event-desc">{upcomingEvent.description || 'Join this exciting event to build innovative solutions.'}</p>
                 <div className="event-meta">
                   <span><span className="icon">🗓️</span> {new Date(upcomingEvent.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                  <span><span className="icon">🕘</span> 10:00 AM</span>
+                  <span><span className="icon">🕘</span> {new Date(upcomingEvent.date).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                   <span><span className="icon">📍</span> {upcomingEvent.location}</span>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="upcoming-event-item">
-              <div className="event-img-placeholder">
-                <span className="hologram-icon">💠</span>
-              </div>
-              <div className="event-details">
-                <h4>Hack the Future 2.0 <span className="badge-upcoming">Upcoming</span></h4>
-                <p className="event-desc">A 24-hour hackathon to build innovative solutions.</p>
-                <div className="event-meta">
-                  <span><span className="icon">🗓️</span> 25 May 2025</span>
-                  <span><span className="icon">🕘</span> 10:00 AM</span>
-                  <span><span className="icon">📍</span> Online</span>
-                </div>
-              </div>
-            </div>
+            <p className="event-desc">No upcoming events scheduled.</p>
           )}
         </div>
 

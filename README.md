@@ -1,6 +1,44 @@
 # MeetSphere
 
-A community event platform with event registration, real-time group chat, and AI-assisted planning. The repository contains a React frontend and an Express API backed by MongoDB.
+MeetSphere gives campus clubs and community organizers one place to publish events, track registrations, and coordinate with volunteers. Organizers can save an event blueprint, attendees can register, and group members can chat and share private attachments.
+
+## Try the local demo
+
+With Node.js 24.x and a local MongoDB service running, run this from the repository root:
+
+```sh
+npm ci
+npm run build
+npm run demo:local
+```
+
+Open the URL printed in the terminal, normally `http://127.0.0.1:5055/login`. The launcher prints the session password and three seeded accounts. It binds to loopback, uses a fresh local database, and enables template-based Event Prep without a Gemini key. Stop it with Ctrl+C to clean up the session. Use `DEMO_PORT` if port 5055 is occupied or `DEMO_MONGO_PORT` if local MongoDB uses another port.
+
+| Sign in as | Try this |
+| --- | --- |
+| `organizer@example.test` | Open **Campus Tech Talk** on the dashboard, generate or open a linked plan in Event Prep, and check the attendee roster. |
+| `attendee@example.test` | Join **Campus Tech Talk** from the dashboard, then join **Tech Talk planning** and send the organizer a message. |
+| `volunteer@example.test` | Read the shared Event Prep plan and coordinate in the planning group. |
+
+Use separate browser profiles or a normal and private window to see chat update for two signed-in users. The [walkthrough and interview notes](docs/demo.md) cover the flow in about 90 seconds. The demo runs locally.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser[React browser client] -->|REST| API[Express API]
+  Browser <-->|Socket.IO| Chat[Authenticated group rooms]
+  API --> Mongo[(MongoDB)]
+  Chat --> Mongo
+  API --> GridFS[Private GridFS attachments]
+  GridFS --- Mongo
+  API --> Gemini[Optional Gemini provider]
+  Browser -. Video meeting .-> Jitsi[Jitsi]
+```
+
+- **Registration.** New participant registrations use a conditional write to one account record. This enforces the one-event limit across concurrent requests while preserving legacy rosters. API responses expose counts publicly and reserve roster details for the organizer or an admin.
+- **Chat.** REST loads persisted history and Socket.IO delivers updates. On reconnect, the client merges both streams by message ID and applies deletions. The server checks membership before serving chat history or attachments.
+- **Planning.** Staff can generate and save plans. Volunteers can read shared plans. Gemini requests stay on the backend, and local templates make the planning flow reproducible offline aside from application dependencies.
 
 ## Run locally
 
@@ -30,3 +68,7 @@ The CI workflow builds the frontend, prunes development dependencies, and runs a
 Event Prep and group chat `@ai` use Gemini. To enable live responses, set `GEMINI_API_KEY` in `backend/.env` and restart the API. `GEMINI_MODEL` defaults to `gemini-2.5-flash`. Keep the API key on the backend.
 
 With the key unset, Event Prep generates a template-based blueprint and group chat returns a demo reply. You can try both features without a Gemini account.
+
+## Verification and limitations
+
+GitHub Actions runs the backend and frontend test suites, builds the frontend, checks runtime dependencies, and verifies attachment downloads after a production-mode API restart. `npm audit` also includes the older Create React App development toolchain. Chat reconnects currently reload the full history, and rate-limit counts are local to one API process. Jitsi meeting admission is handled separately from MeetSphere group membership.

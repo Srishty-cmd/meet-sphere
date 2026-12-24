@@ -1099,9 +1099,6 @@ function App() {
             <button type="button" className="icon-btn" onClick={() => setDarkMode(!darkMode)}>
               {darkMode ? "☀️" : "🌙"}
             </button>
-            <button type="button" className="icon-btn notification-btn">
-              🔔<span className="badge-count">3</span>
-            </button>
             <div className="relative">
               <div className="user-profile-nav" onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}>
                 <div className="avatar-circle">

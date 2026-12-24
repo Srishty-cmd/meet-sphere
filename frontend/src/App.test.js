@@ -40,3 +40,12 @@ test('joins and leaves an event from the dashboard', async () => {
   expect(await screen.findByRole('button', { name: 'Join event' })).toBeEnabled();
   expect(axios.request.mock.calls.map(([config]) => config.method)).toEqual(['POST', 'DELETE']);
 });
+
+test('lets a visitor explore the event catalog from the landing page', async () => {
+  window.history.replaceState(null, '', '/');
+  axios.get.mockResolvedValue({ data: [{ _id: 'event', title: 'Campus Tech Talk', participantCount: 2 }] });
+  render(<BrowserRouter><App /></BrowserRouter>);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Explore events' }));
+  expect(await screen.findByRole('heading', { name: 'Campus Tech Talk' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/dashboard');
+});

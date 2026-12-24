@@ -15,7 +15,8 @@
     "demo:local": "node backend/scripts/demoLocal.js",
     "smoke:production": "node backend/scripts/smokeProductionLocal.js",
     "smoke:deploy": "node backend/scripts/smokeDeploy.js",
-    "install:all": "npm ci"
+    "install:all": "npm ci",
+    "test:e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -23,5 +24,8 @@
   "workspaces": [
     "backend",
     "frontend"
-  ]
+  ],
+  "devDependencies": {
+    "@playwright/test": "^1.49.1"
+  }
 }

@@ -39,6 +39,11 @@ jobs:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017
       - run: npm test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017
+          E2E_BROWSER: chromium
       - run: npm prune --omit=dev --ignore-scripts --no-audit
       - run: npm run smoke:production
         env:

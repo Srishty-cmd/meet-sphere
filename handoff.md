@@ -71,6 +71,10 @@ Request validation bounds JSON bodies, auth fields, group creation, event writes
 - Saved Event Prep list and detail both allow volunteers, core, and admins. Participants cannot read the library. Staff authors can delete their own plans. The frontend loads summaries first, fetches a plan on expansion, and allows retrying a failed library load. `/api/event-prep/mine` still returns the full list for existing callers, while `?view=summary` omits notes and blueprint content.
 - Phase 3 verification passed with 9 backend integration tests against local MongoDB, 4 frontend tests, and a production build. The workflow test creates an event, generates a demo blueprint, saves and shares the linked plan, registers a participant, and checks the roster. Live Gemini and browser-to-deployed-app verification remain open.
 
+## Phase 4 progress
+
+- GitHub Actions now runs a clean workspace install, backend integration tests against an isolated MongoDB service, frontend tests, the production build, and the runtime dependency audit on pushes and pull requests. Local Windows tests can still use `TEST_MONGO_URI`.
+
 ## Next work and known gaps
 
 1. Start Phase 4 with CI, persistent attachment storage, proxy and origin configuration, and a live smoke check. Validate live Gemini and Jitsi separately. Jitsi is a third-party meeting service, so Socket.IO room eviction does not enforce membership at the meeting provider.

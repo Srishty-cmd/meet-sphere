@@ -49,3 +49,27 @@ test('lets a visitor explore the event catalog from the landing page', async () 
   expect(await screen.findByRole('heading', { name: 'Campus Tech Talk' })).toBeInTheDocument();
   expect(window.location.pathname).toBe('/dashboard');
 });
+
+test('shows a retryable error on the dashboard when events fail to load', async () => {
+  window.history.replaceState(null, '', '/dashboard');
+  const event = { _id: 'retry-event', title: 'Retry workshop', participantCount: 0 };
+  axios.get.mockReset();
+  axios.get.mockRejectedValueOnce(new Error('Events offline')).mockResolvedValue({ data: [event] });
+  const user = userEvent.setup();
+  render(<BrowserRouter><App /></BrowserRouter>);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Events offline');
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Retry workshop')).toBeInTheDocument();
+});
+
+test('home reports a load failure instead of claiming there are no events', async () => {
+  window.history.replaceState(null, '', '/home');
+  localStorage.setItem('token', 'test-session');
+  localStorage.setItem('user', JSON.stringify({ id: 'person', name: 'Participant', role: 'participant' }));
+  axios.get.mockReset();
+  axios.get.mockImplementation((url) => url.endsWith('/joined-events')
+    ? Promise.resolve({ data: [] }) : Promise.reject(new Error('Events offline')));
+  render(<BrowserRouter><App /></BrowserRouter>);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Events offline');
+  expect(screen.queryByText('No upcoming events scheduled.')).toBeNull();
+});

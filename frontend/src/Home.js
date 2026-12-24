@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Footer from './Footer';
 import './Home.css';
 
-function Home({ currentUser, events = [] }) {
+function Home({ currentUser, events = [], loading = false, error = '', onRetry }) {
   const navigate = useNavigate();
   const [showExploreModal, setShowExploreModal] = useState(false);
   const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
@@ -65,7 +65,13 @@ function Home({ currentUser, events = [] }) {
             <button className="text-btn-subtle" onClick={() => navigate('/dashboard')}>View All →</button>
           </div>
           
-          {upcomingEvent ? (
+          {loading ? (
+            <p className="event-desc" role="status">Loading events…</p>
+          ) : error ? (
+            <div role="alert" className="alert-error">
+              {error}{onRetry && <> <button type="button" className="link-button" onClick={onRetry}>Retry</button></>}
+            </div>
+          ) : upcomingEvent ? (
             <div className="upcoming-event-item">
               <div className="event-img-placeholder">
                 <span className="hologram-icon">💠</span>
@@ -119,7 +125,11 @@ function Home({ currentUser, events = [] }) {
               <button className="explore-close-btn" onClick={() => setShowExploreModal(false)}>&times;</button>
             </div>
             <div className="explore-modal-body">
-              {events.length === 0 ? (
+              {loading ? (
+                <p role="status" style={{color: '#94a3b8', textAlign: 'center'}}>Loading events…</p>
+              ) : error ? (
+                <p role="alert" style={{color: '#fca5a5', textAlign: 'center'}}>{error}</p>
+              ) : events.length === 0 ? (
                 <p style={{color: '#94a3b8', textAlign: 'center'}}>No events available right now.</p>
               ) : (
                 events.map(ev => (

@@ -10,6 +10,9 @@ import Profile from "./Profile";
 import CreateEvent from "./CreateEvent";
 import { getErrorMessage } from "./apiErrors";
 import { API_BASE } from "./config";
+import {
+  authHeaders, clearSession, getStoredToken, getStoredUser, hasStoredUser, saveSession, saveUser,
+} from "./session";
 import { canManageResource, isStaff } from "./roles";
 
 const PATH_TO_PAGE = {
@@ -35,12 +38,6 @@ function formatEventDate(val) {
   return Number.isNaN(d.getTime())
     ? String(val)
     : d.toLocaleDateString(undefined, { dateStyle: "medium" });
-}
-
-function getStoredToken() {
-  const t = localStorage.getItem("token");
-  if (!t || t === "null" || t === "undefined") return null;
-  return t;
 }
 
 function normalizePathname(pathname) {
@@ -75,20 +72,19 @@ function App() {
 
   useEffect(() => {
     const token = getStoredToken();
-    if (!token || localStorage.getItem("user")) return;
+    if (!token || hasStoredUser()) return;
     let cancelled = false;
     axios
       .get(`${API_BASE}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: authHeaders(token),
       })
       .then((res) => {
         if (cancelled) return;
-        localStorage.setItem("user", JSON.stringify(res.data));
+        saveUser(res.data);
         setCurrentUser(res.data);
       })
       .catch(() => {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
+        clearSession();
       });
     return () => {
       cancelled = true;
@@ -159,14 +155,7 @@ function App() {
   const [createMessage, setCreateMessage] = useState(null);
   const [loadingCreate, setLoadingCreate] = useState(false);
 
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const raw = localStorage.getItem("user");
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState(getStoredUser);
 
   const [dashboardExpandedId, setDashboardExpandedId] = useState(null);
   const [dashboardShowParticipantsId, setDashboardShowParticipantsId] = useState(null);
@@ -180,20 +169,28 @@ function App() {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
   // ✅ Fetch events from backend
+  const [eventsVersion, setEventsVersion] = useState(0);
   useEffect(() => {
+    const request = new AbortController();
+    setLoadingEvents(true);
+    setEventsError("");
     axios
-      .get(`${API_BASE}/api/events`)
+      .get(`${API_BASE}/api/events`, { signal: request.signal })
       .then((res) => {
+        if (request.signal.aborted) return;
         setEvents(res.data);
         setLoadingEvents(false);
       })
       .catch((err) => {
+        if (request.signal.aborted) return;
         setEventsError(
           getErrorMessage(err, "Failed to load events. Check backend/MongoDB.")
         );
         setLoadingEvents(false);
       });
-  }, []);
+    return () => request.abort();
+  }, [eventsVersion]);
+  const retryEvents = () => setEventsVersion((version) => version + 1);
 
   const updateRegistration = async (id, leaving) => {
     const token = getStoredToken();
@@ -209,7 +206,7 @@ function App() {
       const { data } = await axios.request({
         url: `${API_BASE}/api/events/join/${id}`,
         method: leaving ? 'DELETE' : 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: authHeaders(token),
       });
       if (token !== getStoredToken()) return;
       setJoinedEventIds((prev) => leaving ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
@@ -244,7 +241,7 @@ function App() {
     setRegistrationStatus('loading');
     axios
       .get(`${API_BASE}/api/events/joined-events`, {
-        headers: { Authorization: `Bearer ${token}` }, signal: request.signal,
+        headers: authHeaders(token), signal: request.signal,
       })
       .then((res) => {
         if (request.signal.aborted) return;
@@ -269,11 +266,8 @@ function App() {
         loginForm
       );
 
-      localStorage.setItem("token", res.data.token);
-      if (res.data.user) {
-        localStorage.setItem("user", JSON.stringify(res.data.user));
-        setCurrentUser(res.data.user);
-      }
+      saveSession(res.data);
+      if (res.data.user) setCurrentUser(res.data.user);
       setLoginMessage({ type: "success", text: "Login Successful!" });
 
       setTimeout(() => {
@@ -347,9 +341,7 @@ function App() {
         `${API_BASE}/api/events/create`,
         createForm,
         {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: authHeaders(token),
         }
       );
 
@@ -380,7 +372,7 @@ function App() {
 
   const renderHome = () => (
     <section className="page-section home-page-container">
-      <Home currentUser={currentUser} events={events} />
+      <Home currentUser={currentUser} events={events} loading={loadingEvents} error={eventsError} onRetry={retryEvents} />
     </section>
   );
 
@@ -529,7 +521,7 @@ function App() {
       setDashboardRoster(null);
       try {
         const { data } = await axios.get(`${API_BASE}/api/events/${id}/roster`, {
-          headers: { Authorization: `Bearer ${getStoredToken()}` },
+          headers: authHeaders(),
         });
         setDashboardRoster({ id, members: data });
       } catch (err) {
@@ -586,7 +578,7 @@ function App() {
       if (!auth) return;
       try {
         const res = await axios.delete(`${API_BASE}/api/events/${eventId}/participants/${participantId}`, {
-          headers: { Authorization: `Bearer ${auth}` },
+          headers: authHeaders(auth),
         });
 
         const { participants, ...event } = res.data;
@@ -625,7 +617,7 @@ function App() {
       try {
         const { _id, ...body } = dashboardEdit;
         await axios.put(`${API_BASE}/api/events/${_id}`, body, {
-          headers: { Authorization: `Bearer ${auth}` },
+          headers: authHeaders(auth),
         });
         const res = await axios.get(`${API_BASE}/api/events`);
         setEvents(res.data);
@@ -651,7 +643,7 @@ function App() {
       }
       try {
         await axios.delete(`${API_BASE}/api/events/${id}`, {
-          headers: { Authorization: `Bearer ${auth}` },
+          headers: authHeaders(auth),
         });
         const res = await axios.get(`${API_BASE}/api/events`);
         setEvents(res.data);
@@ -700,7 +692,10 @@ function App() {
         {loadingEvents ? (
           <div className="spinner"></div>
         ) : eventsError ? (
-          <div className="alert-error">{eventsError}</div>
+          <div role="alert" className="alert-error">
+            {eventsError}{" "}
+            <button type="button" className="link-button" onClick={retryEvents}>Retry</button>
+          </div>
         ) : events.length === 0 ? (
           <p className="empty-text">No events yet. Create one from Create.</p>
         ) : (
@@ -1130,8 +1125,7 @@ function App() {
                       type="button"
                       onClick={() => {
                         setProfileDropdownOpen(false);
-                        localStorage.removeItem("token");
-                        localStorage.removeItem("user");
+                        clearSession();
                         setCurrentUser(null);
                         navigate("/login");
                       }}

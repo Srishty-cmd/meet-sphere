@@ -4,6 +4,7 @@ const { boundedText } = require('../utils/input');
 const User = require('../models/User');
 const registrations = require('../utils/eventRegistrations');
 const { issueTicket, readTicket } = require('../utils/tickets');
+const { buildIcs, fileName } = require('../utils/calendar');
 const { emitToEventStaff } = require('../utils/socketHub');
 
 const eventFields = {
@@ -158,6 +159,58 @@ const getRoster = async (req, res) => {
   return res.json(await registrations.getRoster(event));
 };
 
+// Event details are already public, so the calendar file needs no login.
+const getCalendar = async (req, res) => {
+  try {
+    const event = await Event.findById(req.params.id).select('title description location date updatedAt');
+    if (!event) return res.status(404).json({ message: 'Event not found' });
+    res.set({
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${fileName(event.title)}"`,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.send(buildIcs(event));
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create calendar file' });
+  }
+};
+
+// Organizer-only summary of registrations and arrivals. Only participant-role
+// attendees are counted, matching how capacity and check-in work.
+const getAnalytics = async (req, res) => {
+  try {
+    const event = await Event.findById(req.params.id);
+    if (!event) return res.status(404).json({ message: 'Event not found' });
+    if (!canManageResource(req.user, event)) {
+      return res.status(403).json({ message: 'Only the organizer or an admin can view event analytics' });
+    }
+    const roster = await registrations.getRoster(event);
+    const attendees = roster.filter((person) => person.role === 'participant');
+    const arrived = new Set(attendees.filter((person) => person.checkedIn).map((person) => String(person._id)));
+    const hours = new Map();
+    for (const entry of event.checkIns) {
+      if (!arrived.has(String(entry.user))) continue;
+      const hour = new Date(entry.at);
+      hour.setUTCMinutes(0, 0, 0);
+      const key = hour.toISOString();
+      hours.set(key, (hours.get(key) ?? 0) + 1);
+    }
+    const registered = attendees.length;
+    const ratio = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
+    return res.json({
+      registered,
+      capacity: event.capacity ?? null,
+      fillRate: event.capacity ? ratio(registered, event.capacity) : null,
+      waitlistCount: event.waitlist.length,
+      checkedIn: arrived.size,
+      checkInRate: ratio(arrived.size, registered),
+      arrivalsByHour: [...hours.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([hour, count]) => ({ hour, count })),
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load analytics' });
+  }
+};
+
 const getTicket = async (req, res) => {
   try {
     const event = await Event.findById(req.params.id);
@@ -286,6 +339,8 @@ module.exports = {
   createEvent,
   joinEvent,
   getTicket,
+  getCalendar,
+  getAnalytics,
   checkIn,
   leaveEvent,
   getMyEvents,

@@ -7,6 +7,8 @@ const {
   getMyEvents,
   getRoster,
   getTicket,
+  getCalendar,
+  getAnalytics,
   checkIn,
   joinEvent,
   leaveEvent,
@@ -25,6 +27,8 @@ router.param('participantId', validateId);
 router.get('/', getEvents);
 router.get('/my-events', protect, getMyEvents);
 router.get('/joined-events', protect, getJoinedEvents);
+router.get('/:id/calendar.ics', getCalendar);
+router.get('/:id/analytics', protect, getAnalytics);
 router.get('/:id/ticket', protect, getTicket);
 router.post('/:id/check-in', protect, checkIn);
 router.get('/:id/roster', protect, getRoster);

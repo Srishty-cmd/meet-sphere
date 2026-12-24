@@ -17,7 +17,7 @@ test('recovers missed history and merges overlapping messages and deletions on r
   let finishHistory;
   let historyRequests = 0;
   axios.get.mockImplementation((url) => {
-    if (!url.endsWith('/messages')) return Promise.resolve({ data: [group] });
+    if (!url.includes('/messages')) return Promise.resolve({ data: [group] });
     historyRequests++;
     if (historyRequests === 1) return Promise.resolve({ data: [old] });
     return new Promise(resolve => { finishHistory = resolve; });
@@ -57,4 +57,38 @@ test('recovers missed history and merges overlapping messages and deletions on r
   expect(screen.getByText(missed.text)).toBeInTheDocument();
   expect(screen.getAllByText(live.text)).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+});
+
+test('long histories show only the latest page and load older messages on request', async () => {
+  const member = { id: 'member', name: 'Member', role: 'participant' };
+  const group = { _id: 'team', name: 'Planning team', members: [member.id] };
+  const message = (n) => ({ _id: `m${String(n).padStart(3, '0')}`, text: `Message ${n}`, createdAt: new Date(Date.UTC(2030, 0, 1, 0, n)).toISOString() });
+  // The server returns 51 (page size + 1) of the 60 messages, oldest first.
+  const latest = Array.from({ length: 51 }, (_, index) => message(10 + index));
+  const older = Array.from({ length: 9 }, (_, index) => message(1 + index));
+  const urls = [];
+  axios.get.mockReset();
+  axios.get.mockImplementation((url) => {
+    urls.push(url);
+    if (!url.includes('/messages')) return Promise.resolve({ data: [group] });
+    return Promise.resolve({ data: url.includes('before=') ? older : latest });
+  });
+  const events = new Map();
+  io.mockReturnValue({
+    on: (name, handler) => events.set(name, handler), removeAllListeners: () => events.clear(), connect: jest.fn(),
+    disconnect: jest.fn(), emitWithAck: jest.fn().mockResolvedValue({ ok: true }), timeout() { return this; },
+  });
+  const user = userEvent.setup();
+  render(<Groups apiBase="" getToken={() => 'test-session'} getErrorMessage={error => error.message} currentUser={member} />);
+  await user.click(await screen.findByRole('button', { name: 'Join' }));
+  await act(async () => events.get('connect')());
+
+  expect(await screen.findByText('Message 60')).toBeInTheDocument();
+  expect(screen.queryByText('Message 10')).toBeNull();
+  expect(screen.getByText('Message 11')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Load older messages' }));
+  expect(await screen.findByText('Message 1')).toBeInTheDocument();
+  expect(screen.getByText('Message 11')).toBeInTheDocument();
+  expect(urls.some((url) => url.includes('limit=51&before=m011'))).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Load older messages' })).toBeNull();
 });

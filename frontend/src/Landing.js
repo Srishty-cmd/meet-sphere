@@ -113,7 +113,7 @@ function Landing() {
       <section className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 md:px-10 lg:px-20 pt-16 pb-28 max-w-7xl mx-auto text-center w-full">
         
         {/* Glowing Badge Pill */}
-        <div className="inline-flex items-center gap-2 bg-indigo-500/10 border border-indigo-500/25 px-4.5 py-1.5 rounded-full mb-8 shadow-[0_0_20px_rgba(99,102,241,0.15)] animate-pulse-soft">
+        <div className="inline-flex items-center gap-2 bg-indigo-500/10 border border-indigo-500/25 px-4.5 py-1.5 rounded-full mb-8 shadow-[0_0_20px_rgba(99,102,241,0.15)]">
           <span className="text-indigo-400 font-semibold text-xs tracking-wider uppercase">✨ platform</span>
           <p className="text-slate-300 text-xs font-medium">
             All-in-one Collaboration Platform

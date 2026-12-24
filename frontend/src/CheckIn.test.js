@@ -20,11 +20,11 @@ test('an attendee can open a QR ticket and sees the fallback code', async () => 
 });
 
 test('an organizer checks someone in, sees repeat scans and a live count update', async () => {
-  const roster = (checked) => ({ data: [
-    { _id: 'a', role: 'participant', checkedIn: checked }, { _id: 'b', role: 'participant', checkedIn: false },
-    { _id: 'c', role: 'volunteer', checkedIn: false },
-  ] });
-  axios.get.mockResolvedValueOnce(roster(false)).mockResolvedValue(roster(true));
+  const stats = (checkedIn) => ({ data: {
+    registered: 2, capacity: 4, fillRate: 50, waitlistCount: 1, checkedIn, checkInRate: checkedIn * 50,
+    arrivalsByHour: checkedIn ? [{ hour: '2030-01-01T09:00:00.000Z', count: checkedIn }] : [],
+  } });
+  axios.get.mockResolvedValueOnce(stats(0)).mockResolvedValue(stats(1));
   axios.post.mockResolvedValueOnce({ data: { status: 'checked-in', person: { name: 'Alex' } } })
     .mockResolvedValueOnce({ data: { status: 'already-checked-in', person: { name: 'Alex' } } })
     .mockRejectedValueOnce(new Error('This ticket is not valid for this event'));
@@ -32,12 +32,17 @@ test('an organizer checks someone in, sees repeat scans and a live count update'
   render(<CheckInPanel {...props} />);
   await user.click(screen.getByRole('button', { name: 'Check-in' }));
   expect(await screen.findByText('0 of 2 registered attendees checked in')).toBeInTheDocument();
+  expect(screen.getByText('Seats filled (2 of 4): 50%')).toBeInTheDocument();
+  expect(screen.getByText('1 on the waitlist')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Checked in 0 percent' })).toBeInTheDocument();
 
   const input = screen.getByLabelText('Ticket code');
   await user.type(input, 'ticket-one');
   await user.click(screen.getByRole('button', { name: 'Check in' }));
   expect(await screen.findByText('Alex is checked in.')).toBeInTheDocument();
   expect(await screen.findByText('1 of 2 registered attendees checked in')).toBeInTheDocument();
+  expect(screen.getByText('Checked in: 50%')).toBeInTheDocument();
+  expect(screen.getByText(/1 arrival$/)).toBeInTheDocument();
 
   await user.type(input, 'ticket-one');
   await user.click(screen.getByRole('button', { name: 'Check in' }));

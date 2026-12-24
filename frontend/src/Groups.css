@@ -273,3 +273,6 @@
 
 .meeting-container { width: 100%; height: 90vh; display: flex; flex-direction: column; background: #000; border-radius: 20px; overflow: hidden; }
 .leave-meeting-btn { padding: 16px; background: #ef4444; color: white; border: none; font-weight: bold; cursor: pointer; font-size: 1rem; }
+
+.load-older-btn { align-self: center; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.5); background: transparent; color: inherit; cursor: pointer; }
+.load-older-btn:disabled { opacity: 0.6; cursor: default; }

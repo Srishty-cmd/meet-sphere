@@ -16,6 +16,8 @@ function reconcileMessages(history, changes) {
   ));
 }
 
+const PAGE_SIZE = 50;
+
 function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLogin }) {
   const [groups, setGroups] = useState([]);
   const [activeGroup, setActiveGroup] = useState(null);
@@ -34,6 +36,9 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   const fileInputRef = useRef(null);
   const socketRef = useRef(null);
   const messagesRef = useRef(null);
+  const keepScrollRef = useRef(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const activeGroupId = activeGroup?._id;
 
   const authHeaders = () => {
@@ -65,6 +70,8 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     setMessageInput('');
     setSending(false);
     setChatStatus('connecting');
+    setHasOlder(false);
+    keepScrollRef.current = null;
   }, [activeGroupId]);
 
   useEffect(() => {
@@ -132,11 +139,13 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
             leaveChat();
             return;
           }
-          const { data } = await axios.get(`${apiBase}/api/groups/${activeGroupId}/messages`, {
+          // Ask for one extra message to learn whether older history exists.
+          const { data } = await axios.get(`${apiBase}/api/groups/${activeGroupId}/messages?limit=${PAGE_SIZE + 1}`, {
             headers: { Authorization: `Bearer ${token}` }, signal: sync.request.signal,
           });
           if (disposed || sync.request.signal.aborted) return;
-          setMessages(reconcileMessages(data, sync.changes));
+          setHasOlder(data.length > PAGE_SIZE);
+          setMessages(reconcileMessages(data.slice(-PAGE_SIZE), sync.changes));
           setChatStatus('ready');
         } catch (err) {
           if (disposed || sync.request.signal.aborted) return;
@@ -161,8 +170,35 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
   useEffect(() => {
     const container = messagesRef.current;
-    if (container) container.scrollTop = container.scrollHeight;
+    if (!container) return;
+    if (keepScrollRef.current !== null) {
+      // Older messages were added above: keep the reader where they were.
+      container.scrollTop = container.scrollHeight - keepScrollRef.current;
+      keepScrollRef.current = null;
+    } else {
+      container.scrollTop = container.scrollHeight;
+    }
   }, [messages]);
+
+  const loadOlder = async () => {
+    const oldest = messages[0];
+    const token = getToken();
+    if (!oldest || !token || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const { data } = await axios.get(
+        `${apiBase}/api/groups/${activeGroupId}/messages?limit=${PAGE_SIZE + 1}&before=${oldest._id}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setHasOlder(data.length > PAGE_SIZE);
+      keepScrollRef.current = messagesRef.current ? messagesRef.current.scrollHeight : 0;
+      setMessages((prev) => reconcileMessages(data.slice(-PAGE_SIZE), prev.map((message) => [message._id, message])));
+    } catch (err) {
+      setError(getErrorMessage(err, 'Could not load older messages.'));
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
@@ -377,6 +413,11 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         )}
         {error && <div role="alert" className="alert-error">{error}</div>}
         <div className="chat-messages" ref={messagesRef}>
+          {hasOlder && (
+            <button type="button" className="load-older-btn" onClick={loadOlder} disabled={loadingOlder}>
+              {loadingOlder ? 'Loading…' : 'Load older messages'}
+            </button>
+          )}
           {messages.map((m) => {
             const currentId = currentUser.id || currentUser._id;
             const senderId = m.sender?._id || m.sender?.id || m.sender;

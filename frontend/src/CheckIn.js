@@ -48,6 +48,34 @@ export function TicketButton({ apiBase, eventId, getToken, getErrorMessage }) {
   );
 }
 
+function Meter({ label, value }) {
+  return (
+    <div className="stat-meter">
+      <span>{label}: {value == null ? "n/a" : `${value}%`}</span>
+      <div className="stat-track" role="img" aria-label={`${label} ${value == null ? "not available" : `${value} percent`}`}>
+        <div className="stat-fill" style={{ width: `${Math.min(100, value ?? 0)}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function EventStats({ stats }) {
+  return (
+    <div className="event-stats">
+      {stats.capacity != null && <Meter label={`Seats filled (${stats.registered} of ${stats.capacity})`} value={stats.fillRate} />}
+      <Meter label="Checked in" value={stats.checkInRate} />
+      {stats.waitlistCount > 0 && <p>{stats.waitlistCount} on the waitlist</p>}
+      {stats.arrivalsByHour.length > 0 && (
+        <ul className="arrivals">
+          {stats.arrivalsByHour.map((slot) => (
+            <li key={slot.hour}>{new Date(slot.hour).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}: {slot.count} arrival{slot.count === 1 ? "" : "s"}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Organizer side: check people in by pasting or scanning their ticket code and
 // watch the arrival count update live.
 export function CheckInPanel({ apiBase, eventId, getToken, getErrorMessage }) {
@@ -63,11 +91,10 @@ export function CheckInPanel({ apiBase, eventId, getToken, getErrorMessage }) {
     const token = getToken();
     if (!token) return;
     try {
-      const { data } = await axios.get(`${apiBase}/api/events/${eventId}/roster`, {
+      const { data } = await axios.get(`${apiBase}/api/events/${eventId}/analytics`, {
         headers: { Authorization: `Bearer ${token}` }, signal,
       });
-      const attendees = data.filter((person) => person.role === "participant");
-      setCounts({ checkedIn: attendees.filter((person) => person.checkedIn).length, total: attendees.length });
+      setCounts({ checkedIn: data.checkedIn, total: data.registered, stats: data });
       setLoadError("");
     } catch (err) {
       if (!signal?.aborted) setLoadError(getErrorMessage(err, "Could not load check-in counts."));
@@ -131,6 +158,7 @@ export function CheckInPanel({ apiBase, eventId, getToken, getErrorMessage }) {
           ) : (
             <p role="status">Loading check-in counts…</p>
           )}
+          {counts?.stats && <EventStats stats={counts.stats} />}
           <form onSubmit={submit}>
             <label htmlFor={`checkin-${eventId}`}>Ticket code</label>
             <input

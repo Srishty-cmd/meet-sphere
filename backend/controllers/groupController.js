@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Group = require('../models/Group');
 const { isStaff } = require('../utils/roles');
 const { emitToGroup, revokeGroupAccess } = require('../utils/socketHub');
@@ -113,8 +114,33 @@ const leaveGroup = async (req, res) => {
 const getMessages = async (req, res) => {
   try {
     const { id } = req.params;
-    const messages = await Message.find({ groupId: id }).populate('sender', 'name role').sort({ createdAt: 1, _id: 1 });
-    res.status(200).json(messages);
+    const { limit, before } = req.query;
+    const filter = { groupId: id };
+
+    // Without a limit the full history is returned, as older clients expect.
+    if (limit === undefined && before === undefined) {
+      const all = await Message.find(filter).populate('sender', 'name role').sort({ createdAt: 1, _id: 1 });
+      return res.status(200).json(all);
+    }
+
+    const size = Number(limit);
+    if (!/^\d{1,3}$/.test(String(limit)) || size < 1 || size > 100) {
+      return res.status(400).json({ message: 'limit must be a whole number from 1 to 100' });
+    }
+    if (before !== undefined) {
+      if (typeof before !== 'string' || !mongoose.isObjectIdOrHexString(before)) {
+        return res.status(400).json({ message: 'before must be a message id' });
+      }
+      const anchor = await Message.findOne({ _id: before, groupId: id }).select('createdAt');
+      if (!anchor) return res.status(404).json({ message: 'Message not found in this group' });
+      filter.$or = [
+        { createdAt: { $lt: anchor.createdAt } },
+        { createdAt: anchor.createdAt, _id: { $lt: anchor._id } },
+      ];
+    }
+    // Newest first so the page is the most recent slice; returned oldest first.
+    const page = await Message.find(filter).populate('sender', 'name role').sort({ createdAt: -1, _id: -1 }).limit(size);
+    res.status(200).json(page.reverse());
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch messages' });
   }

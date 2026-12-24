@@ -785,6 +785,9 @@ function App() {
                   >
                     {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : waitlisted ? 'Leave waitlist' : full ? 'Join waitlist' : 'Join event'}
                   </button>
+                  {(joined || waitlisted) && (
+                    <a className="calendar-link" href={`${API_BASE}/api/events/${id}/calendar.ics`} download>Add to calendar</a>
+                  )}
                   {joined && ev.participantCount != null && currentUser?.role === 'participant' && (
                     <TicketButton apiBase={API_BASE} eventId={id} getToken={getStoredToken} getErrorMessage={getErrorMessage} />
                   )}

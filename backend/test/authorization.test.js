@@ -606,3 +606,119 @@ test('a Gemini reply is accepted only when it matches the plan shape', async () 
     else process.env.GEMINI_API_KEY = previousKey;
   }
 });
+
+test('chat history can be read a page at a time without changing the full-history default', async () => {
+  const planner = await User.create({ name: 'Pager', email: 'pager@example.test', password: 'unused', role: 'core' });
+  const room = await Group.create({ name: 'Paged room', createdBy: planner._id, members: [planner._id] });
+  const start = Date.parse('2030-01-01T00:00:00.000Z');
+  await Message.create(Array.from({ length: 12 }, (_, n) => ({
+    groupId: room._id, sender: planner._id, text: `m${n + 1}`, createdAt: new Date(start + n * 1000),
+  })));
+  // Two messages share one timestamp to prove the cursor breaks ties by id.
+  const tie = await Message.create([
+    { groupId: room._id, sender: planner._id, text: 'tie-a', createdAt: new Date(start + 5000) },
+    { groupId: room._id, sender: planner._id, text: 'tie-b', createdAt: new Date(start + 5000) },
+  ]);
+  const get = (query) => request(`/api/groups/${room.id}/messages${query}`, { user: planner });
+  assert.equal((await (await get('')).json()).length, 14);
+
+  const latest = await (await get('?limit=5')).json();
+  assert.equal(latest.length, 5);
+  assert.equal(latest.at(-1).text, 'm12');
+  const times = latest.map(message => message.createdAt);
+  assert.deepEqual(times, [...times].sort());
+
+  const seen = new Set(latest.map(message => message.text));
+  let oldest = latest[0];
+  for (let page = 0; page < 5; page += 1) {
+    const older = await (await get(`?limit=5&before=${oldest._id}`)).json();
+    if (!older.length) break;
+    for (const message of older) {
+      assert.equal(seen.has(message.text), false, `${message.text} repeated across pages`);
+      seen.add(message.text);
+    }
+    oldest = older[0];
+  }
+  assert.equal(seen.size, 14);
+  assert.ok(seen.has('tie-a') && seen.has('tie-b'));
+
+  assert.equal((await get('?limit=0')).status, 400);
+  assert.equal((await get('?limit=101')).status, 400);
+  assert.equal((await get('?limit=abc')).status, 400);
+  assert.equal((await get('?before=' + tie[0].id)).status, 400);
+  assert.equal((await get('?limit=5&before=not-an-id')).status, 400);
+  const elsewhere = await Message.create({ groupId: group._id, sender: owner._id, text: 'other room' });
+  assert.equal((await get(`?limit=5&before=${elsewhere.id}`)).status, 404);
+  const outsider = await request(`/api/groups/${room.id}/messages?limit=5`, { user: attendee });
+  assert.equal(outsider.status, 403);
+});
+
+test('the calendar file is public, well formed and cannot be used to inject fields', async () => {
+  const hostile = await Event.create({
+    title: 'Launch; party, with\nSUMMARY:injected', description: 'Line one\r\nBEGIN:VEVENT\\ end', category: 'x',
+    location: 'Hall A, Room 2', date: new Date('2031-05-06T14:30:00.000Z'), createdBy: owner._id,
+  });
+  const response = await request(`/api/events/${hostile.id}/calendar.ics`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /^text\/calendar/);
+  assert.match(response.headers.get('content-disposition'), /attachment; filename="Launch-party-with-SUMMARY-injected\.ics"/);
+  const body = await response.text();
+  const lines = body.split('\r\n');
+  assert.equal(lines.at(-1), '');
+  assert.ok(lines.every(line => Buffer.byteLength(line) <= 75), 'lines are folded to 75 octets');
+  const unfolded = body.replace(/\r\n /g, '').split('\r\n');
+  assert.equal(unfolded.filter(line => line === 'BEGIN:VEVENT').length, 1);
+  assert.equal(unfolded.filter(line => line.startsWith('SUMMARY:')).length, 1);
+  assert.ok(unfolded.includes('SUMMARY:Launch\\; party\\, with\\nSUMMARY:injected'));
+  assert.ok(unfolded.includes('LOCATION:Hall A\\, Room 2'));
+  assert.ok(unfolded.includes('DTSTART:20310506T143000Z'));
+  assert.ok(unfolded.includes('DTEND:20310506T163000Z'));
+  assert.ok(unfolded.includes(`UID:${hostile.id}@meetsphere`));
+
+  const allDay = await Event.create({ title: 'Open day', description: 'x', category: 'x', location: 'Campus', date: new Date('2031-06-01'), createdBy: owner._id });
+  const dayBody = (await (await request(`/api/events/${allDay.id}/calendar.ics`)).text()).split('\r\n');
+  assert.ok(dayBody.includes('DTSTART;VALUE=DATE:20310601'));
+  assert.ok(dayBody.includes('DTEND;VALUE=DATE:20310602'));
+
+  const long = await Event.create({ title: 'Long', description: 'é'.repeat(200), category: 'x', location: 'x', date: new Date('2031-06-01'), createdBy: owner._id });
+  const longBody = await (await request(`/api/events/${long.id}/calendar.ics`)).text();
+  assert.ok(longBody.split('\r\n').every(line => Buffer.byteLength(line) <= 75));
+  assert.ok(longBody.replace(/\r\n /g, '').includes('é'.repeat(200)), 'folding never splits a character');
+
+  assert.equal((await request('/api/events/000000000000000000000000/calendar.ics')).status, 404);
+  assert.equal((await request('/api/events/not-an-id/calendar.ics')).status, 400);
+});
+
+test('organizers see fill, waitlist and arrival analytics and nobody else can', async () => {
+  const planner = await User.create({ name: 'Analyst', email: 'analyst@example.test', password: 'unused', role: 'core' });
+  const made = await (await request('/api/events/create', { user: planner, method: 'POST', body: {
+    title: 'Stats night', description: 'x', date: '2030-12-15T18:00:00.000Z', location: 'Hall', category: 'Talk', capacity: 2,
+  } })).json();
+  const people = await Promise.all([1, 2, 3].map(n => User.create({ name: `Stat ${n}`, email: `stat-${n}@example.test`, password: 'unused', role: 'participant' })));
+  for (const person of people) await request(`/api/events/join/${made._id}`, { user: person, method: 'POST' });
+  const analytics = (user) => request(`/api/events/${made._id}/analytics`, { user });
+  assert.equal((await analytics(planner)).status, 200);
+  assert.equal((await analytics(people[0])).status, 403);
+  assert.equal((await analytics(otherOrganizer)).status, 403);
+  assert.equal((await request(`/api/events/${made._id}/analytics`)).status, 401);
+  assert.equal((await analytics(admin)).status, 200);
+
+  const before = await (await analytics(planner)).json();
+  assert.deepEqual([before.registered, before.capacity, before.fillRate, before.waitlistCount, before.checkedIn, before.checkInRate, before.arrivalsByHour.length], [2, 2, 100, 1, 0, 0, 0]);
+
+  const seated = (await Promise.all(people.map(async person => ({ person, held: await User.findById(person.id).select('+participantEvent') }))))
+    .filter(({ held }) => String(held.participantEvent) === made._id).map(({ person }) => person);
+  const { token: ticket } = await (await request(`/api/events/${made._id}/ticket`, { user: seated[0] })).json();
+  await request(`/api/events/${made._id}/check-in`, { user: planner, method: 'POST', body: { token: ticket } });
+  const after = await (await analytics(planner)).json();
+  assert.deepEqual([after.checkedIn, after.checkInRate], [1, 50]);
+  assert.equal(after.arrivalsByHour.length, 1);
+  assert.equal(after.arrivalsByHour[0].count, 1);
+  assert.match(after.arrivalsByHour[0].hour, /:00:00\.000Z$/);
+
+  const empty = await (await request('/api/events/create', { user: planner, method: 'POST', body: {
+    title: 'Empty', description: 'x', date: '2030-12-16', location: 'Hall', category: 'Talk',
+  } })).json();
+  const none = await (await request(`/api/events/${empty._id}/analytics`, { user: planner })).json();
+  assert.deepEqual([none.registered, none.capacity, none.fillRate, none.checkInRate], [0, null, null, null]);
+});

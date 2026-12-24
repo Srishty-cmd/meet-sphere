@@ -130,7 +130,18 @@ const getMe = async (req, res) => {
   }
 };
 
+// Returns and clears the caller's pending notices in one atomic step.
+const takeNotices = async (req, res) => {
+  try {
+    const before = await User.findOneAndUpdate({ _id: req.user._id }, { $set: { notices: [] } }, { new: false }).select('+notices');
+    return res.status(200).json((before?.notices ?? []).map(({ message, createdAt }) => ({ message, createdAt })));
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load notices' });
+  }
+};
+
 module.exports = {
+  takeNotices,
   registerUser,
   loginUser,
   getMe,

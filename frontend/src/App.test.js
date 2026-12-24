@@ -93,3 +93,20 @@ test('a full event offers a waitlist and lets the participant leave it', async (
   await user.click(await screen.findByRole('button', { name: 'Leave waitlist' }));
   expect(await screen.findByRole('button', { name: 'Join waitlist' })).toBeEnabled();
 });
+
+test('shows a waitlist place and a promotion notice that can be dismissed', async () => {
+  window.history.replaceState(null, '', '/dashboard');
+  localStorage.setItem('token', 'test-session');
+  localStorage.setItem('user', JSON.stringify({ id: 'person', name: 'Participant', role: 'participant' }));
+  const full = { _id: 'full', title: 'Tiny workshop', participantCount: 1, capacity: 1, spotsLeft: 0, waitlistCount: 2 };
+  axios.get.mockReset();
+  axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/joined-events')
+    ? [{ ...full, waitlisted: true, waitlistPosition: 2 }]
+    : url.endsWith('/notices') ? [{ message: 'A seat opened up for "Earlier talk".', createdAt: '2030-01-01' }] : [full] }));
+  const user = userEvent.setup();
+  render(<BrowserRouter><App /></BrowserRouter>);
+  expect(await screen.findByText('#2 on the waitlist')).toBeInTheDocument();
+  expect(await screen.findByText(/A seat opened up for "Earlier talk"/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByText(/A seat opened up/)).toBeNull();
+});

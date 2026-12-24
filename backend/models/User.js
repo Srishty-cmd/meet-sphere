@@ -23,6 +23,11 @@ const userSchema = new mongoose.Schema(
       enum: ['admin', 'core', 'volunteer', 'participant'],
       default: 'volunteer',
     },
+    // Short in-app messages (for example a waitlist promotion), read once.
+    notices: {
+      type: [{ message: { type: String, maxlength: 300 }, createdAt: { type: Date, default: Date.now } }],
+      select: false,
+    },
     participantEvent: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Event',

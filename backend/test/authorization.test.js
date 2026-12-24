@@ -393,3 +393,34 @@ test('capacity limits seats under concurrent joins and promotes the waitlist in 
   const unlimited = await request(`/api/events/${workshop._id}`, { user: owner, method: 'PUT', body: { capacity: null } });
   assert.equal((await unlimited.json()).capacity, null);
 });
+
+test('a promoted waitlist member gets one notice and waitlisted people see their place', async () => {
+  const created = await request('/api/events/create', { user: owner, method: 'POST', body: {
+    title: 'One seat', description: 'Single seat', date: '2030-07-01', location: 'Lab', category: 'Test', capacity: '1',
+  } });
+  assert.equal(created.status, 201);
+  const seat = await created.json();
+  assert.equal(seat.capacity, 1);
+  const [first, second, third] = await Promise.all(['a', 'b', 'c'].map(name => User.create({
+    name: `Queue ${name}`, email: `queue-${name}@example.test`, password: 'unused', role: 'participant',
+  })));
+  const join = (person, method = 'POST') => request(`/api/events/join/${seat._id}`, { user: person, method });
+  assert.equal((await (await join(first)).json()).waitlisted, undefined);
+  const secondJoin = await (await join(second)).json();
+  assert.equal(secondJoin.waitlisted, true);
+  assert.equal(secondJoin.waitlistPosition, 1);
+  assert.equal((await (await join(third)).json()).waitlistPosition, 2);
+
+  const waiting = await (await request('/api/events/joined-events', { user: third })).json();
+  assert.equal(waiting.find(event => event._id === seat._id).waitlistPosition, 2);
+
+  await join(first, 'DELETE');
+  const notices = await (await request('/api/auth/notices', { user: second })).json();
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].message, /One seat/);
+  assert.deepEqual(await (await request('/api/auth/notices', { user: second })).json(), []);
+  assert.deepEqual(await (await request('/api/auth/notices', { user: third })).json(), []);
+  assert.equal((await request('/api/auth/notices')).status, 401);
+  const moved = await (await request('/api/events/joined-events', { user: third })).json();
+  assert.equal(moved.find(event => event._id === seat._id).waitlistPosition, 1);
+});

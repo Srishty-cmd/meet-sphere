@@ -110,6 +110,8 @@ function App() {
 
   const [joinedEventIds, setJoinedEventIds] = useState([]);
   const [waitlistedEventIds, setWaitlistedEventIds] = useState([]);
+  const [waitlistPositions, setWaitlistPositions] = useState({});
+  const [notices, setNotices] = useState([]);
   const [registrationStatus, setRegistrationStatus] = useState(null);
   const [joinMessage, setJoinMessage] = useState(null);
   const [loadingJoinId, setLoadingJoinId] = useState(null);
@@ -213,6 +215,10 @@ function App() {
       const waitlisted = Boolean(data.waitlisted);
       setJoinedEventIds((prev) => leaving || waitlisted ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
       setWaitlistedEventIds((prev) => leaving || !waitlisted ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
+      setWaitlistPositions((prev) => {
+        const { [id]: _removed, ...rest } = prev;
+        return waitlisted && data.waitlistPosition ? { ...rest, [id]: data.waitlistPosition } : rest;
+      });
       setEvents((prev) => data.event
         ? prev.map((item) => (item._id || item.id) === id ? data.event : item)
         : prev.filter((item) => (item._id || item.id) !== id));
@@ -235,6 +241,8 @@ function App() {
     if (!currentUser) {
       setJoinedEventIds([]);
       setWaitlistedEventIds([]);
+      setWaitlistPositions({});
+      setNotices([]);
       setRegistrationStatus(null);
       setJoinMessage(null);
       return;
@@ -251,11 +259,28 @@ function App() {
         if (request.signal.aborted) return;
         setJoinedEventIds(res.data.filter(e => !e.waitlisted).map(e => e._id || e.id));
         setWaitlistedEventIds(res.data.filter(e => e.waitlisted).map(e => e._id || e.id));
+        setWaitlistPositions(Object.fromEntries(res.data.filter(e => e.waitlisted).map(e => [e._id || e.id, e.waitlistPosition])));
         setRegistrationStatus('ready');
       })
       .catch(() => {
         if (!request.signal.aborted) setRegistrationStatus('error');
       });
+    return () => request.abort();
+  }, [currentUser]);
+
+  // One-time messages such as a waitlist promotion.
+  useEffect(() => {
+    if (!currentUser) return;
+    const token = getStoredToken();
+    if (!token) return;
+    const request = new AbortController();
+    axios
+      .get(`${API_BASE}/api/auth/notices`, { headers: authHeaders(token), signal: request.signal })
+      .then((res) => { if (request.signal.aborted || !Array.isArray(res.data)) return;
+        const messages = res.data.filter((notice) => typeof notice?.message === "string");
+        if (messages.length) setNotices(messages);
+      })
+      .catch(() => {});
     return () => request.abort();
   }, [currentUser]);
 
@@ -605,6 +630,7 @@ function App() {
         date: toDateInputValue(ev.date),
         location: ev.location || "",
         category: ev.category || "",
+        capacity: ev.capacity ?? "",
       });
       setDashboardMessage(null);
     };
@@ -684,6 +710,12 @@ function App() {
           see the full description. If you created an event, use{" "}
           <strong>Edit</strong> to update it and save.
         </p>
+        {notices.map((notice) => (
+          <div key={`${notice.createdAt}-${notice.message}`} role="status" className="alert-success">
+            {notice.message}{" "}
+            <button type="button" className="link-button" onClick={() => setNotices((items) => items.filter((item) => item !== notice))}>Dismiss</button>
+          </div>
+        ))}
         {joinMessage && <div role={joinMessage.type === 'error' ? 'alert' : 'status'} className={`alert-${joinMessage.type}`}>{joinMessage.text}</div>}
         {registrationStatus === 'error' && <p role="alert">Registrations could not be loaded. Refresh the dashboard to try again.</p>}
         {dashboardMessage && (
@@ -740,6 +772,9 @@ function App() {
                   <p><span>Attendees:</span> {ev.participantCount ?? 0}</p>
                   {ev.capacity != null && (
                     <p><span>Seats:</span> {full ? 'Full' : `${ev.spotsLeft} of ${ev.capacity} left`}{ev.waitlistCount > 0 && ` · ${ev.waitlistCount} on waitlist`}</p>
+                  )}
+                  {waitlisted && waitlistPositions[id] && (
+                    <p><span>Your place:</span> #{waitlistPositions[id]} on the waitlist</p>
                   )}
                   <button
                     type="button"
@@ -948,6 +983,18 @@ function App() {
                           })
                         }
                         required
+                      />
+                      <label htmlFor={`dash-cap-${id}`}>Participant seats (empty = unlimited)</label>
+                      <input
+                        id={`dash-cap-${id}`}
+                        type="number"
+                        min="1"
+                        max="100000"
+                        step="1"
+                        value={dashboardEdit.capacity ?? ""}
+                        onChange={(e) =>
+                          setDashboardEdit({ ...dashboardEdit, capacity: e.target.value })
+                        }
                       />
                       <div className="dashboard-form-actions">
                         <button

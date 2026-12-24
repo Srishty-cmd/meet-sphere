@@ -51,9 +51,6 @@ test('organizer chats with an attendee, then removal cuts the attendee off', asy
   await attendeeContext.setOffline(false);
   await expect(attendeePage.getByText('Sent while the attendee was offline')).toBeVisible({ timeout: 30000 });
 
-  // The member list is a snapshot taken when the chat opened, so reopen it to see the attendee.
-  await openChat(organizerPage, groupName);
-
   // Removal: the organizer removes the attendee and later messages never reach them.
   organizerPage.once('dialog', dialog => dialog.accept());
   await organizerPage.getByText(/\d+ members/).click();

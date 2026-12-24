@@ -139,7 +139,9 @@ const getJoinedEvents = async (req, res) => {
     const events = await Event.find({ $or: [...membership, { waitlist: req.user._id }] }).sort({ createdAt: -1 });
     const waiting = new Set(events.filter(event => event.waitlist.some(id => id.equals(req.user._id))).map(event => event.id));
     const details = await registrations.publicEvents(events);
-    return res.status(200).json(details.map(event => (waiting.has(String(event._id)) ? { ...event, waitlisted: true } : event)));
+    const places = new Map(events.map(event => [event.id, event.waitlist.findIndex(id => id.equals(req.user._id)) + 1]));
+    return res.status(200).json(details.map(event => (waiting.has(String(event._id))
+      ? { ...event, waitlisted: true, waitlistPosition: places.get(String(event._id)) } : event)));
   } catch (error) {
     return res.status(500).json({ message: 'Failed to fetch joined events' });
   }

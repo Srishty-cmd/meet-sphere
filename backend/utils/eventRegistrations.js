@@ -56,7 +56,11 @@ async function promoteWaitlist(eventId) {
     const event = await Event.findById(eventId);
     if (!event) return;
     // A waitlisted person who is no longer eligible is skipped, not blocked.
-    await claim(event, next, { waitlist: false });
+    if (await claim(event, next, { waitlist: false }) === 'registered') {
+      await User.updateOne({ _id: next }, { $push: { notices: {
+        $each: [{ message: `A seat opened up for "${event.title}". You are now registered.` }], $slice: -20,
+      } } });
+    }
   }
 }
 

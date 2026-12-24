@@ -199,6 +199,19 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     }
   };
 
+  // The group in state is a snapshot from when it was opened; refresh it so late joiners appear.
+  const openMembers = async () => {
+    setShowMembers(true);
+    try {
+      const res = await axios.get(`${apiBase}/api/groups`, { headers: authHeaders() });
+      setGroups(res.data);
+      const fresh = res.data.find((group) => group._id === activeGroupId);
+      if (fresh) setActiveGroup(fresh);
+    } catch {
+      // Keep showing the members we already have.
+    }
+  };
+
   const handleRemoveMember = async (memberId) => {
     if (!window.confirm("Remove this participant from the group?")) return;
     try {
@@ -345,7 +358,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
               <span 
                 className="members-count-badge" 
                 style={{ cursor: 'pointer', opacity: 0.8, textDecoration: 'underline' }} 
-                onClick={() => setShowMembers(true)}
+                onClick={openMembers}
               >
                 {activeGroup.members.length} members
               </span>

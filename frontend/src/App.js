@@ -109,6 +109,7 @@ function App() {
   const [eventsError, setEventsError] = useState("");
 
   const [joinedEventIds, setJoinedEventIds] = useState([]);
+  const [waitlistedEventIds, setWaitlistedEventIds] = useState([]);
   const [registrationStatus, setRegistrationStatus] = useState(null);
   const [joinMessage, setJoinMessage] = useState(null);
   const [loadingJoinId, setLoadingJoinId] = useState(null);
@@ -209,7 +210,9 @@ function App() {
         headers: authHeaders(token),
       });
       if (token !== getStoredToken()) return;
-      setJoinedEventIds((prev) => leaving ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
+      const waitlisted = Boolean(data.waitlisted);
+      setJoinedEventIds((prev) => leaving || waitlisted ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
+      setWaitlistedEventIds((prev) => leaving || !waitlisted ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
       setEvents((prev) => data.event
         ? prev.map((item) => (item._id || item.id) === id ? data.event : item)
         : prev.filter((item) => (item._id || item.id) !== id));
@@ -231,6 +234,7 @@ function App() {
   useEffect(() => {
     if (!currentUser) {
       setJoinedEventIds([]);
+      setWaitlistedEventIds([]);
       setRegistrationStatus(null);
       setJoinMessage(null);
       return;
@@ -245,7 +249,8 @@ function App() {
       })
       .then((res) => {
         if (request.signal.aborted) return;
-        setJoinedEventIds(res.data.map(e => e._id || e.id));
+        setJoinedEventIds(res.data.filter(e => !e.waitlisted).map(e => e._id || e.id));
+        setWaitlistedEventIds(res.data.filter(e => e.waitlisted).map(e => e._id || e.id));
         setRegistrationStatus('ready');
       })
       .catch(() => {
@@ -710,6 +715,8 @@ function App() {
                 dashboardEdit && String(dashboardEdit._id) === String(id);
               const canManage = canManageResource(currentUser, ev);
               const joined = joinedEventIds.includes(id);
+              const waitlisted = waitlistedEventIds.includes(id);
+              const full = ev.spotsLeft === 0;
 
               return (
                 <div key={id} className="event-card dashboard-event-card">
@@ -731,13 +738,16 @@ function App() {
                     <span>Location:</span> {ev.location}
                   </p>
                   <p><span>Attendees:</span> {ev.participantCount ?? 0}</p>
+                  {ev.capacity != null && (
+                    <p><span>Seats:</span> {full ? 'Full' : `${ev.spotsLeft} of ${ev.capacity} left`}{ev.waitlistCount > 0 && ` · ${ev.waitlistCount} on waitlist`}</p>
+                  )}
                   <button
                     type="button"
                     className="btn-dashboard btn-dashboard-view"
-                    onClick={() => updateRegistration(id, joined)}
+                    onClick={() => updateRegistration(id, joined || waitlisted)}
                     disabled={Boolean(loadingJoinId) || Boolean(currentUser && registrationStatus !== 'ready')}
                   >
-                    {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : 'Join event'}
+                    {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : waitlisted ? 'Leave waitlist' : full ? 'Join waitlist' : 'Join event'}
                   </button>
                   {canManage && (
                     <div className="dashboard-actions">

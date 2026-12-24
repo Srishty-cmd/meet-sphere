@@ -12,6 +12,16 @@ const eventFields = {
   category: (value) => boundedText(value, 100),
 };
 
+// Capacity is optional: absent or null/'' means unlimited.
+function parseCapacity(body) {
+  if (!Object.hasOwn(body, 'capacity')) return { present: false };
+  const raw = body.capacity;
+  if (raw === null || raw === '') return { present: true, value: null };
+  const value = typeof raw === 'string' && /^\d{1,6}$/.test(raw) ? Number(raw) : raw;
+  if (!Number.isInteger(value) || value < 1 || value > 100000) return { present: true, invalid: true };
+  return { present: true, value };
+}
+
 function validateEvent(body, partial = false) {
   const fields = Object.keys(eventFields).filter((key) => !partial || Object.hasOwn(body, key));
   if (!fields.length || fields.some((key) => !eventFields[key](body[key]))) return null;
@@ -51,9 +61,12 @@ const createEvent = async (req, res) => {
     if (!fields) {
       return res.status(400).json({ message: 'Provide a valid title, description, date, location and category' });
     }
+    const capacity = parseCapacity(req.body ?? {});
+    if (capacity.invalid) return res.status(400).json({ message: 'Capacity must be a whole number from 1 to 100000' });
 
     const event = await Event.create({
       ...fields,
+      capacity: capacity.value ?? null,
       createdBy: req.user._id,
       participants: [req.user._id],
     });
@@ -73,8 +86,10 @@ const joinEvent = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
 
+    let outcome = 'registered';
     if (req.user.role === 'participant') {
-      if (!(await registrations.registerParticipant(event, req.user._id))) {
+      outcome = await registrations.registerParticipant(event, req.user._id);
+      if (!outcome) {
         return res.status(409).json({ message: 'You can join one event at a time. Leave your current event before joining another.' });
       }
     } else {
@@ -84,6 +99,14 @@ const joinEvent = async (req, res) => {
     const updated = await Event.findById(eventId);
     if (!updated) return res.status(404).json({ message: 'Event not found' });
     const [details] = await registrations.publicEvents([updated]);
+    if (outcome === 'waitlisted') {
+      return res.json({
+        message: 'This event is full. You are on the waitlist and will be registered automatically if a seat opens.',
+        waitlisted: true,
+        waitlistPosition: await registrations.waitlistPosition(updated, req.user._id),
+        event: details,
+      });
+    }
     return res.json({ message: 'Joined event successfully', event: details });
   } catch (error) {
     console.error('Event registration failed:', error.message);
@@ -113,8 +136,10 @@ const getJoinedEvents = async (req, res) => {
     const account = await User.findById(req.user._id).select('+participantEvent');
     const membership = [{ participants: req.user._id }];
     if (account?.participantEvent) membership.push({ _id: account.participantEvent });
-    const events = await Event.find({ $or: membership }).sort({ createdAt: -1 });
-    return res.status(200).json(await registrations.publicEvents(events));
+    const events = await Event.find({ $or: [...membership, { waitlist: req.user._id }] }).sort({ createdAt: -1 });
+    const waiting = new Set(events.filter(event => event.waitlist.some(id => id.equals(req.user._id))).map(event => event.id));
+    const details = await registrations.publicEvents(events);
+    return res.status(200).json(details.map(event => (waiting.has(String(event._id)) ? { ...event, waitlisted: true } : event)));
   } catch (error) {
     return res.status(500).json({ message: 'Failed to fetch joined events' });
   }
@@ -143,12 +168,18 @@ const updateEvent = async (req, res) => {
     if (!canManageResource(req.user, event)) {
       return res.status(403).json({ message: 'Only the organizer or an admin can edit this event' });
     }
-    const fields = validateEvent(req.body ?? {}, true);
+    const capacity = parseCapacity(req.body ?? {});
+    const textFields = Object.keys(eventFields).some((key) => Object.hasOwn(req.body ?? {}, key));
+    const fields = textFields || !capacity.present ? validateEvent(req.body ?? {}, true) : {};
     if (!fields) return res.status(400).json({ message: 'Provide valid event fields to update' });
+    if (capacity.invalid) return res.status(400).json({ message: 'Capacity must be a whole number from 1 to 100000' });
     event.set(fields);
+    if (capacity.present) event.capacity = capacity.value;
 
     await event.save();
-    return res.status(200).json(event);
+    if (capacity.present) await registrations.syncSeats(event);
+    const [details] = await registrations.publicEvents([await Event.findById(id)]);
+    return res.status(200).json(details);
   } catch (error) {
     return res.status(500).json({ message: 'Failed to update event' });
   }

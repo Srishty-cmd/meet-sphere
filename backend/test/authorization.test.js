@@ -341,3 +341,55 @@ test('an organizer can create an event, generate and save a plan and accept a re
   assert.equal((await request(detailPath, { user: organizer, method: 'DELETE' })).status, 200);
   assert.equal((await request(detailPath, { user: volunteer })).status, 404);
 });
+
+test('capacity limits seats under concurrent joins and promotes the waitlist in order', async () => {
+  const bad = await request('/api/events/create', { user: owner, method: 'POST', body: {
+    title: 'Bad', description: 'x', date: '2030-06-01', location: 'Hall', category: 'Test', capacity: 0,
+  } });
+  assert.equal(bad.status, 400);
+  const created = await request('/api/events/create', { user: owner, method: 'POST', body: {
+    title: 'Small workshop', description: 'Two seats', date: '2030-06-01', location: 'Lab', category: 'Test', capacity: 2,
+  } });
+  assert.equal(created.status, 201);
+  const workshop = await created.json();
+  const people = await Promise.all([1, 2, 3, 4].map(n => User.create({
+    name: `Seat ${n}`, email: `seat${n}@example.test`, password: 'unused', role: 'participant',
+  })));
+  const join = (person, method = 'POST') => request(`/api/events/join/${workshop._id}`, { user: person, method });
+
+  const results = await Promise.all(people.map(person => join(person)));
+  const bodies = await Promise.all(results.map(response => response.json()));
+  assert.ok(results.every(response => response.status === 200));
+  assert.equal(bodies.filter(body => body.waitlisted).length, 2);
+  const seated = people.filter((_, index) => !bodies[index].waitlisted);
+  const waiting = people.filter((_, index) => bodies[index].waitlisted);
+  assert.equal(seated.length, 2);
+
+  const publicView = await (await request(`/api/events/${workshop._id}`)).json();
+  assert.equal(publicView.spotsLeft, 0);
+  assert.equal(publicView.waitlistCount, 2);
+  assert.equal(publicView.waitlist, undefined);
+  assert.equal(publicView.participantCount, 3);
+
+  // Retrying a waitlisted join keeps one place in line.
+  assert.equal((await (await join(waiting[0])).json()).waitlisted, true);
+  assert.equal((await Event.findById(workshop._id)).waitlist.length, 2);
+
+  const order = (await Event.findById(workshop._id)).waitlist.map(String);
+  await join(seated[0], 'DELETE');
+  const afterLeave = await Event.findById(workshop._id);
+  assert.equal(afterLeave.seatsTaken, 2);
+  assert.equal(afterLeave.waitlist.length, 1);
+  const promoted = await User.findById(order[0]).select('+participantEvent');
+  assert.equal(String(promoted.participantEvent), workshop._id);
+
+  // Organizer removal promotes the next person, and raising capacity fills the rest.
+  assert.equal((await request(`/api/events/${workshop._id}/participants/${seated[1].id}`, { user: owner, method: 'DELETE' })).status, 200);
+  assert.equal((await Event.findById(workshop._id)).waitlist.length, 0);
+  assert.equal((await Event.findById(workshop._id)).seatsTaken, 2);
+  const raised = await request(`/api/events/${workshop._id}`, { user: owner, method: 'PUT', body: { capacity: 5 } });
+  assert.equal(raised.status, 200);
+  assert.equal((await raised.json()).spotsLeft, 3);
+  const unlimited = await request(`/api/events/${workshop._id}`, { user: owner, method: 'PUT', body: { capacity: null } });
+  assert.equal((await unlimited.json()).capacity, null);
+});

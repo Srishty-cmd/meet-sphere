@@ -73,3 +73,23 @@ test('home reports a load failure instead of claiming there are no events', asyn
   expect(await screen.findByRole('alert')).toHaveTextContent('Events offline');
   expect(screen.queryByText('No upcoming events scheduled.')).toBeNull();
 });
+
+test('a full event offers a waitlist and lets the participant leave it', async () => {
+  window.history.replaceState(null, '', '/dashboard');
+  localStorage.setItem('token', 'test-session');
+  localStorage.setItem('user', JSON.stringify({ id: 'person', name: 'Participant', role: 'participant' }));
+  const full = { _id: 'full', title: 'Tiny workshop', participantCount: 2, capacity: 2, spotsLeft: 0, waitlistCount: 0 };
+  axios.get.mockReset();
+  axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/joined-events') ? [] : [full] }));
+  axios.request.mockReset();
+  axios.request
+    .mockResolvedValueOnce({ data: { waitlisted: true, event: { ...full, waitlistCount: 1 }, message: 'You are on the waitlist' } })
+    .mockResolvedValueOnce({ data: { event: full, message: 'Left event successfully' } });
+  const user = userEvent.setup();
+  render(<BrowserRouter><App /></BrowserRouter>);
+  expect(await screen.findByText(/Full/)).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'Join waitlist' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('You are on the waitlist');
+  await user.click(await screen.findByRole('button', { name: 'Leave waitlist' }));
+  expect(await screen.findByRole('button', { name: 'Join waitlist' })).toBeEnabled();
+});

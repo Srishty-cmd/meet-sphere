@@ -30,6 +30,11 @@ const eventSchema = new mongoose.Schema(
       ref: 'User',
       required: true,
     },
+    // Optional seat limit for participant registrations. Staff and volunteers
+    // are not counted. seatsTaken is only maintained while a capacity is set.
+    capacity: { type: Number, min: 1, max: 100000, default: null },
+    seatsTaken: { type: Number, min: 0, default: 0 },
+    waitlist: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     participants: [
       {
         type: mongoose.Schema.Types.ObjectId,

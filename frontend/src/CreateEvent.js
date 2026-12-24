@@ -20,6 +20,7 @@ function CreateEvent({ currentUser }) {
     time: '',
     location: '',
     category: '',
+    capacity: '',
   });
   const [loadingCreate, setLoadingCreate] = useState(false);
   const [createMessage, setCreateMessage] = useState(null);
@@ -56,6 +57,7 @@ function CreateEvent({ currentUser }) {
         date: dateTimeString,
         location: formData.location,
         category: formData.category,
+        ...(formData.capacity ? { capacity: Number(formData.capacity) } : {}),
       };
 
       await axios.post(`${API_BASE}/api/events/create`, payload, {
@@ -198,6 +200,25 @@ function CreateEvent({ currentUser }) {
                 value={formData.category}
                 onChange={handleChange}
                 required
+              />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="capacity" className="field-label">Participant seats (optional)</label>
+            <div className="input-wrapper">
+              <span className="input-icon">💺</span>
+              <input
+                id="capacity"
+                name="capacity"
+                type="number"
+                min="1"
+                max="100000"
+                step="1"
+                className="field-input"
+                placeholder="Leave empty for unlimited. Extra people join a waitlist."
+                value={formData.capacity}
+                onChange={handleChange}
               />
             </div>
           </div>

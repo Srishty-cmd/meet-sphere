@@ -424,3 +424,80 @@ test('a promoted waitlist member gets one notice and waitlisted people see their
   const moved = await (await request('/api/events/joined-events', { user: third })).json();
   assert.equal(moved.find(event => event._id === seat._id).waitlistPosition, 1);
 });
+
+test('tickets are signed, check-in is organizer-only and repeat-safe, and removal voids a ticket', async () => {
+  const created = await request('/api/events/create', { user: owner, method: 'POST', body: {
+    title: 'Check-in night', description: 'Doors open', date: '2030-08-01', location: 'Hall', category: 'Test',
+  } });
+  const night = await created.json();
+  const [guest, stranger] = await Promise.all(['guest', 'stranger'].map(name => User.create({
+    name: `Ticket ${name}`, email: `ticket-${name}@example.test`, password: 'unused', role: 'participant',
+  })));
+  assert.equal((await request(`/api/events/${night._id}/ticket`, { user: guest })).status, 403);
+  await request(`/api/events/join/${night._id}`, { user: guest, method: 'POST' });
+  const ticket = await request(`/api/events/${night._id}/ticket`, { user: guest });
+  assert.equal(ticket.status, 200);
+  const { token } = await ticket.json();
+  assert.equal((await request(`/api/events/${night._id}/ticket`)).status, 401);
+
+  const scan = (body, user = owner) => request(`/api/events/${night._id}/check-in`, { user, method: 'POST', body });
+  assert.equal((await scan({ token }, guest)).status, 403);
+  assert.equal((await scan({ token }, otherOrganizer)).status, 403);
+  assert.equal((await scan({ token: `${token}x` })).status, 400);
+  assert.equal((await scan({ token: token.replace(/\.[^.]+$/, '.AAAA') })).status, 400);
+  assert.equal((await scan({})).status, 400);
+
+  const first = await scan({ token });
+  assert.equal(first.status, 200);
+  const firstBody = await first.json();
+  assert.equal(firstBody.status, 'checked-in');
+  assert.equal(firstBody.person.name, 'Ticket guest');
+  const repeat = await (await scan({ token })).json();
+  assert.equal(repeat.status, 'already-checked-in');
+  assert.equal(repeat.checkedInCount, 1);
+  assert.equal((await scan({ token })).status, 200);
+  assert.equal((await Event.findById(night._id)).checkIns.length, 1);
+
+  const roster = await (await request(`/api/events/${night._id}/roster`, { user: owner })).json();
+  assert.equal(roster.find(person => person._id === guest.id).checkedIn, true);
+  assert.equal((await (await request(`/api/events/${night._id}`)).json()).checkIns, undefined);
+
+  // A ticket for a different event, or from someone who left, is refused.
+  const other = await Event.create({ title: 'Other', description: 'x', category: 'x', location: 'x', date: new Date('2030-09-01'), createdBy: owner._id });
+  const wrongEvent = await request(`/api/events/${other.id}/check-in`, { user: owner, method: 'POST', body: { token } });
+  assert.equal(wrongEvent.status, 400);
+  await request(`/api/events/join/${night._id}`, { user: guest, method: 'DELETE' });
+  assert.equal((await Event.findById(night._id)).checkIns.length, 0);
+  assert.equal((await scan({ token })).status, 409);
+  assert.equal((await request(`/api/events/${night._id}/ticket`, { user: stranger })).status, 403);
+});
+
+test('only organizers receive live check-in counts', { timeout: 10000 }, async () => {
+  const created = await (await request('/api/events/create', { user: owner, method: 'POST', body: {
+    title: 'Live count', description: 'x', date: '2030-10-01', location: 'Hall', category: 'Test',
+  } })).json();
+  const guest = await User.create({ name: 'Live guest', email: 'live-guest@example.test', password: 'unused', role: 'participant' });
+  await request(`/api/events/join/${created._id}`, { user: guest, method: 'POST' });
+  const { token: ticket } = await (await request(`/api/events/${created._id}/ticket`, { user: guest })).json();
+  const open = (user) => connectSocket(base, { auth: { token: token(user) }, reconnection: false, transports: ['websocket'] });
+  const organizerSocket = open(owner);
+  const guestSocket = open(guest);
+  const rivalSocket = open(otherOrganizer);
+  try {
+    await Promise.all([organizerSocket, guestSocket, rivalSocket].map(socket => once(socket, 'connect')));
+    assert.deepEqual(await organizerSocket.timeout(2000).emitWithAck('watchEvent', created._id), { ok: true });
+    assert.deepEqual(await guestSocket.timeout(2000).emitWithAck('watchEvent', created._id), { ok: false });
+    assert.deepEqual(await rivalSocket.timeout(2000).emitWithAck('watchEvent', created._id), { ok: false });
+    assert.deepEqual(await organizerSocket.timeout(2000).emitWithAck('watchEvent', 'not-an-id'), { ok: false });
+    const update = once(organizerSocket, 'checkInUpdate');
+    const heard = [];
+    guestSocket.on('checkInUpdate', () => heard.push('guest'));
+    rivalSocket.on('checkInUpdate', () => heard.push('rival'));
+    await request(`/api/events/${created._id}/check-in`, { user: owner, method: 'POST', body: { token: ticket } });
+    assert.equal((await update)[0].checkedInCount, 1);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.deepEqual(heard, []);
+  } finally {
+    [organizerSocket, guestSocket, rivalSocket].forEach(socket => socket.disconnect());
+  }
+});

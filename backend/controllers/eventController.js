@@ -3,6 +3,8 @@ const { isStaff, canManageResource } = require('../utils/roles');
 const { boundedText } = require('../utils/input');
 const User = require('../models/User');
 const registrations = require('../utils/eventRegistrations');
+const { issueTicket, readTicket } = require('../utils/tickets');
+const { emitToEventStaff } = require('../utils/socketHub');
 
 const eventFields = {
   title: (value) => boundedText(value, 150),
@@ -156,6 +158,51 @@ const getRoster = async (req, res) => {
   return res.json(await registrations.getRoster(event));
 };
 
+const getTicket = async (req, res) => {
+  try {
+    const event = await Event.findById(req.params.id);
+    if (!event) return res.status(404).json({ message: 'Event not found' });
+    if (!(await registrations.isRegistered(event, req.user._id))) {
+      return res.status(403).json({ message: 'Register for this event to get a ticket' });
+    }
+    return res.json({ token: issueTicket(event.id, req.user.id), eventTitle: event.title });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create ticket' });
+  }
+};
+
+const checkIn = async (req, res) => {
+  try {
+    const event = await Event.findById(req.params.id);
+    if (!event) return res.status(404).json({ message: 'Event not found' });
+    if (!canManageResource(req.user, event)) {
+      return res.status(403).json({ message: 'Only the organizer or an admin can check people in' });
+    }
+    const ticket = readTicket(req.body?.token);
+    if (!ticket || ticket.eventId !== event.id) {
+      return res.status(400).json({ message: 'This ticket is not valid for this event' });
+    }
+    const person = await User.findById(ticket.userId).select('name');
+    if (!person || !(await registrations.isRegistered(event, person._id))) {
+      return res.status(409).json({ message: 'This person is no longer registered for the event' });
+    }
+    const marked = await Event.updateOne(
+      { _id: event._id, 'checkIns.user': { $ne: person._id } },
+      { $push: { checkIns: { user: person._id } } }
+    );
+    const fresh = await Event.findById(event._id).select('checkIns');
+    const checkedInCount = fresh.checkIns.length;
+    if (marked.modifiedCount) emitToEventStaff(event.id, 'checkInUpdate', { eventId: event.id, userId: person.id, checkedInCount });
+    return res.json({
+      status: marked.modifiedCount ? 'checked-in' : 'already-checked-in',
+      person: { id: person.id, name: person.name },
+      checkedInCount,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to check in' });
+  }
+};
+
 const updateEvent = async (req, res) => {
   try {
     if (!isStaff(req.user)) {
@@ -238,6 +285,8 @@ module.exports = {
   getEventById,
   createEvent,
   joinEvent,
+  getTicket,
+  checkIn,
   leaveEvent,
   getMyEvents,
   getJoinedEvents,

@@ -35,6 +35,11 @@ const eventSchema = new mongoose.Schema(
     capacity: { type: Number, min: 1, max: 100000, default: null },
     seatsTaken: { type: Number, min: 0, default: 0 },
     waitlist: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    checkIns: [{
+      _id: false,
+      user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+      at: { type: Date, default: Date.now },
+    }],
     participants: [
       {
         type: mongoose.Schema.Types.ObjectId,

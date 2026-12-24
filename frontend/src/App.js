@@ -8,6 +8,7 @@ import EventPrep from "./EventPrep";
 import Groups from "./Groups";
 import Profile from "./Profile";
 import CreateEvent from "./CreateEvent";
+import { CheckInPanel, TicketButton } from "./CheckIn";
 import { getErrorMessage } from "./apiErrors";
 import { API_BASE } from "./config";
 import {
@@ -784,6 +785,12 @@ function App() {
                   >
                     {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : waitlisted ? 'Leave waitlist' : full ? 'Join waitlist' : 'Join event'}
                   </button>
+                  {joined && ev.participantCount != null && currentUser?.role === 'participant' && (
+                    <TicketButton apiBase={API_BASE} eventId={id} getToken={getStoredToken} getErrorMessage={getErrorMessage} />
+                  )}
+                  {canManage && (
+                    <CheckInPanel apiBase={API_BASE} eventId={id} getToken={getStoredToken} getErrorMessage={getErrorMessage} />
+                  )}
                   {canManage && (
                     <div className="dashboard-actions">
                       <button

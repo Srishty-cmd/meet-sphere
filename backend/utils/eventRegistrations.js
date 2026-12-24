@@ -65,7 +65,7 @@ async function promoteWaitlist(eventId) {
 }
 
 async function unregister(eventId, userId) {
-  const pulled = await Event.updateOne({ _id: eventId }, { $pull: { participants: userId, waitlist: userId } });
+  const pulled = await Event.updateOne({ _id: eventId }, { $pull: { participants: userId, waitlist: userId, checkIns: { user: userId } } });
   const cleared = await User.updateOne({ _id: userId, participantEvent: eventId }, { $unset: { participantEvent: '' } });
   if (cleared.modifiedCount) {
     await Event.updateOne({ _id: eventId, capacity: { $ne: null }, seatsTaken: { $gt: 0 } }, { $inc: { seatsTaken: -1 } });
@@ -91,8 +91,14 @@ async function syncSeats(event) {
 async function getRoster(event) {
   const people = await User.find({
     $or: [{ _id: { $in: event.participants } }, { participantEvent: event._id }],
-  }).select('name email role').sort({ name: 1, _id: 1 });
-  return people;
+  }).select('name email role').sort({ name: 1, _id: 1 }).lean();
+  const arrived = new Set((event.checkIns ?? []).map(entry => String(entry.user)));
+  return people.map(person => ({ ...person, checkedIn: arrived.has(String(person._id)) }));
+}
+
+async function isRegistered(event, userId) {
+  if (event.participants.some(id => id.equals(userId))) return true;
+  return Boolean(await User.exists({ _id: userId, participantEvent: event._id }));
 }
 
 async function publicEvents(events) {
@@ -102,7 +108,7 @@ async function publicEvents(events) {
     .select('participantEvent').lean();
   for (const person of registered) rosterIds.get(String(person.participantEvent)).add(String(person._id));
   return events.map(event => {
-    const { participants, waitlist, seatsTaken, ...details } = event.toObject();
+    const { participants, waitlist, seatsTaken, checkIns, ...details } = event.toObject();
     const waitlistCount = (waitlist ?? []).length;
     const spotsLeft = details.capacity == null ? null : Math.max(0, details.capacity - (seatsTaken ?? 0));
     return { ...details, participantCount: rosterIds.get(event.id).size, spotsLeft, waitlistCount };
@@ -114,4 +120,4 @@ async function waitlistPosition(event, userId) {
   return index === -1 ? null : index + 1;
 }
 
-module.exports = { registerParticipant, unregister, getRoster, publicEvents, syncSeats, waitlistPosition };
+module.exports = { isRegistered, registerParticipant, unregister, getRoster, publicEvents, syncSeats, waitlistPosition };

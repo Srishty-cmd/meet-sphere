@@ -4,7 +4,9 @@ const User = require('../models/User');
 const Message = require('../models/Message');
 const { JWT_SECRET } = require('../config/env');
 const { belongsToGroup } = require('../middleware/groupAccess');
-const { groupRoom, userRoom } = require('../utils/socketHub');
+const { groupRoom, userRoom, staffRoom } = require('../utils/socketHub');
+const Event = require('../models/Event');
+const { canManageResource } = require('../utils/roles');
 
 const MAX_MESSAGE_LENGTH = 4000;
 
@@ -50,6 +52,20 @@ function attachChatSocket(io) {
         if (typeof acknowledge === 'function') acknowledge({ ok: true });
       } catch (err) {
         return fail('Could not join the group chat');
+      }
+    });
+
+    // Organizers and admins subscribe to live check-in counts for one event.
+    socket.on('watchEvent', async (eventId, acknowledge) => {
+      const reply = (ok) => { if (typeof acknowledge === 'function') acknowledge({ ok }); };
+      try {
+        if (!mongoose.isObjectIdOrHexString(eventId)) return reply(false);
+        const event = await Event.findById(eventId).select('createdBy');
+        if (!event || !canManageResource(socket.user, event)) return reply(false);
+        await socket.join(staffRoom(event.id));
+        return reply(true);
+      } catch (err) {
+        return reply(false);
       }
     });
 

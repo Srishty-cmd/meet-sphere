@@ -30,6 +30,7 @@ test('organizer chats with an attendee, then removal cuts the attendee off', asy
   await organizerPage.goto('/chatbox');
   await organizerPage.getByPlaceholder('Group Name').fill(groupName);
   await organizerPage.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(organizerPage.locator('.group-card', { hasText: groupName })).toBeVisible();
   await openChat(organizerPage, groupName);
 
   await signIn(attendeePage, USERS.attendee);

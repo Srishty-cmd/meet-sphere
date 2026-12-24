@@ -10,7 +10,7 @@ Use Node.js 24.x and run `npm ci` from the repository root. The root lockfile in
 2. Run `npm run dev` from the root. Wait for `http://localhost:5000/api/health` to report `ok: true`. Keep port 5000 free because the frontend development proxy targets it.
 3. In a second terminal, run `npm run dev:frontend` from the root and open `http://localhost:3000`.
 
-Run `npm run build` from the root to create the production frontend in `frontend/build`.
+Run `npm test` from the root for the frontend smoke test and `npm run build` to create the production frontend in `frontend/build`. Set `REACT_APP_API_BASE` before building if you deploy to a different backend URL. This variable is public and should only contain the backend URL.
 
 ## Gemini and demo mode
 

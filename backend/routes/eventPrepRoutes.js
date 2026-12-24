@@ -7,10 +7,11 @@ const {
   removePrep,
 } = require('../controllers/eventPrepController');
 const { protect } = require('../middleware/authMiddleware');
+const { aiLimit } = require('../middleware/requestLimits');
 
 const router = express.Router();
 
-router.post('/chat', protect, chatPrep);
+router.post('/chat', protect, aiLimit, chatPrep);
 router.post('/save', protect, savePrep);
 router.get('/mine', protect, listMine);
 router.get('/mine/', protect, listMine);

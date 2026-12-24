@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
-const { isStaff } = require('../utils/roles');
+const { isStaff, canManageResource } = require('../utils/roles');
+const { boundedText } = require('../utils/input');
 const EventPrep = require('../models/EventPrep');
+const Event = require('../models/Event');
 const {
   hasGeminiKey,
   callGeminiChat,
@@ -231,31 +233,27 @@ const chatPrep = async (req, res) => {
     if (!isStaff(req.user)) {
       return res.status(403).json({ message: 'Only Core team members are permitted to generate blueprints' });
     }
-    const { eventName, eventDetails, messages = [] } = req.body;
+    const { eventName, eventDetails = '', messages = [] } = req.body ?? {};
 
-    if (!eventName || !String(eventName).trim()) {
-      return res.status(400).json({ message: 'Event name is required' });
+    if (!boundedText(eventName, 150) || !boundedText(eventDetails, 6000, { allowEmpty: true })) {
+      return res.status(400).json({ message: 'Provide an event name up to 150 characters and details up to 6000 characters' });
+    }
+    if (!Array.isArray(messages) || messages.length > 24 || messages.some((message) => (
+      !['user', 'assistant'].includes(message?.role) || !boundedText(message.content, 16000)
+    )) || messages.reduce((size, message) => size + Buffer.byteLength(message.content), 0) > 64000) {
+      return res.status(400).json({ message: 'Conversation exceeds the supported length or contains an invalid message' });
     }
 
-    const name = String(eventName).trim();
-    const details = eventDetails != null ? String(eventDetails) : '';
+    const name = eventName.trim();
+    const details = eventDetails;
 
     let chatMessages = [{ role: 'system', content: SYSTEM_PROMPT }];
 
-    if (!Array.isArray(messages) || messages.length === 0) {
+    if (messages.length === 0) {
       const userContent = `Event name: ${name}\n\nOrganizer details / context:\n${details || '(none provided)'}\n\nProduce the full event prep package as specified in your system instructions.`;
       chatMessages.push({ role: 'user', content: userContent });
     } else {
-      const sanitized = messages
-        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-        .slice(-24)
-        .map((m) => ({ role: m.role, content: m.content }));
-
-      if (sanitized.length === 0) {
-        return res.status(400).json({ message: 'Invalid conversation messages' });
-      }
-
-      chatMessages = [...chatMessages, ...sanitized];
+      chatMessages.push(...messages.map(({ role, content }) => ({ role, content })));
     }
 
     let reply;
@@ -279,27 +277,29 @@ const savePrep = async (req, res) => {
     if (!isStaff(req.user)) {
       return res.status(403).json({ message: 'Only Core team members are permitted to save blueprints' });
     }
-    const { title, details, blueprint, linkedEventId } = req.body;
+    const { title, details = '', blueprint, linkedEventId } = req.body ?? {};
 
-    if (!title || !String(title).trim()) {
-      return res.status(400).json({ message: 'Title is required' });
-    }
-    if (!blueprint || !String(blueprint).trim()) {
-      return res.status(400).json({ message: 'Blueprint content is required' });
+    if (!boundedText(title, 150) || !boundedText(details, 6000, { allowEmpty: true }) || !boundedText(blueprint, 40000)) {
+      return res.status(400).json({ message: 'Provide a valid title, organizer notes and blueprint' });
     }
 
     let linkedEvent = null;
-    if (linkedEventId && linkedEventId !== '') {
-      if (!mongoose.Types.ObjectId.isValid(linkedEventId)) {
+    if (linkedEventId != null && linkedEventId !== '') {
+      if (!mongoose.isObjectIdOrHexString(linkedEventId)) {
         return res.status(400).json({ message: 'Invalid linked event id' });
+      }
+      const event = await Event.findById(linkedEventId).select('createdBy');
+      if (!event) return res.status(404).json({ message: 'Linked event not found' });
+      if (!canManageResource(req.user, event)) {
+        return res.status(403).json({ message: 'Only the organizer or an admin can link this event' });
       }
       linkedEvent = linkedEventId;
     }
 
     const doc = await EventPrep.create({
-      title: String(title).trim(),
-      details: details != null ? String(details) : '',
-      blueprint: String(blueprint).trim(),
+      title: title.trim(),
+      details,
+      blueprint: blueprint.trim(),
       createdBy: req.user._id,
       linkedEvent,
     });

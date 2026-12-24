@@ -1,6 +1,21 @@
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import "./EventPrep.css";
+import { isStaff } from "./roles";
+
+function recentConversation(thread) {
+  const encoder = new TextEncoder();
+  const messages = [];
+  let remaining = 56000;
+  for (const { role, content } of thread.slice(-24).reverse()) {
+    const excerpt = content.slice(0, 16000);
+    remaining -= encoder.encode(excerpt).length;
+    if (remaining < 0) break;
+    messages.unshift({ role, content: excerpt });
+  }
+  if (messages[0]?.role === 'assistant') messages.shift();
+  return messages;
+}
 
 function buildInitialUserMessage(eventName, eventDetails) {
   const details = (eventDetails || "").trim();
@@ -132,7 +147,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
         {
           eventName: eventName.trim(),
           eventDetails: eventDetails,
-          messages: nextThread,
+          messages: recentConversation(nextThread),
         },
         { headers: authHeaders() }
       );
@@ -198,7 +213,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
   };
 
   const tokenPresent = Boolean(getToken());
-  const isCore = currentUser?.role === 'core';
+  const isCore = isStaff(currentUser);
   const isParticipant = currentUser?.role === 'participant';
   const roleName = currentUser?.role || 'user';
 
@@ -250,6 +265,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
             type="text"
             placeholder="e.g. Spring Community Hackathon"
             value={eventName}
+            maxLength={150}
             onChange={(e) => setEventName(e.target.value)}
             disabled={!tokenPresent}
           />
@@ -258,6 +274,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
             id="prep-event-details"
             placeholder="Audience, size, theme, constraints, partners, date range…"
             value={eventDetails}
+            maxLength={6000}
             onChange={(e) => setEventDetails(e.target.value)}
             disabled={!tokenPresent}
             rows={5}
@@ -323,6 +340,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
             <textarea
               placeholder="Ask a follow-up (e.g. add a sponsor plan, tighten day-of schedule)…"
               value={chatInput}
+              maxLength={4000}
               onChange={(e) => setChatInput(e.target.value)}
               disabled={!tokenPresent || loading || thread.length === 0}
               rows={3}
@@ -379,7 +397,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
                       {new Date(p.updatedAt).toLocaleString()}
                     </span>
                   </button>
-                  {isCore && (
+                  {isCore && String(p.createdBy) === String(currentUser?.id ?? currentUser?._id) && (
                     <button
                       type="button"
                       className="event-prep-delete"

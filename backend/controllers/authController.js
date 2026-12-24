@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { SELF_ASSIGNABLE_ROLES } = require('../utils/roles');
 const { JWT_SECRET } = require('../config/env');
+const { boundedText, validEmail } = require('../utils/input');
 
 const generateToken = (userId) =>
   jwt.sign({ id: String(userId) }, JWT_SECRET, {
@@ -11,32 +12,34 @@ const generateToken = (userId) =>
 
 const registerUser = async (req, res) => {
   try {
-    let { name, email, password, role } = req.body;
+    const { name, email, password, role = 'participant' } = req.body ?? {};
 
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: 'Please provide all fields' });
+    if (!boundedText(name, 100) || !validEmail(email) || !boundedText(password, 72)) {
+      return res.status(400).json({ message: 'Provide a valid name, email and password of at most 72 characters' });
     }
-
-    email = email.toLowerCase().trim();
+    if (!SELF_ASSIGNABLE_ROLES.includes(role)) {
+      return res.status(400).json({ message: 'Sign up as a volunteer or participant' });
+    }
+    const normalizedEmail = email.toLowerCase().trim();
 
     const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
     if (!passwordRegex.test(password)) {
       return res.status(400).json({ message: 'Password must be at least 8 characters long, contain an uppercase letter, a lowercase letter, a number, and a special character.' });
     }
 
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
-      return res.status(400).json({ message: 'User already exists' });
+      return res.status(409).json({ message: 'User already exists' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password: hashedPassword,
       // Core and admin roles can never be chosen at signup; an admin promotes users.
-      role: SELF_ASSIGNABLE_ROLES.includes(role) ? role : 'participant',
+      role,
     });
 
     return res.status(201).json({
@@ -49,6 +52,7 @@ const registerUser = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'User already exists' });
     console.error('Registration error:', error);
     return res.status(500).json({ message: 'Failed to register user' });
   }
@@ -56,15 +60,13 @@ const registerUser = async (req, res) => {
 
 const loginUser = async (req, res) => {
   try {
-    let { email, password } = req.body;
+    const { email, password } = req.body ?? {};
 
-    if (!email || !password) {
+    if (!validEmail(email) || !boundedText(password, 1024)) {
       return res.status(400).json({ message: 'Please provide email and password' });
     }
 
-    email = email.toLowerCase().trim();
-
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.toLowerCase().trim() });
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -95,7 +97,6 @@ const loginUser = async (req, res) => {
       }
 
       if (!isPasswordValid) {
-        console.warn(`Failed login attempt for email=${email}`);
         return res.status(401).json({ message: 'Invalid credentials' });
       }
 

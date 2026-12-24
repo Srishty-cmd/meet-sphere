@@ -16,7 +16,7 @@ const listUsers = async (req, res) => {
 const updateUserRole = async (req, res) => {
   try {
     const { id } = req.params;
-    const { role } = req.body;
+    const { role } = req.body ?? {};
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({ message: 'Invalid user id' });
@@ -24,11 +24,11 @@ const updateUserRole = async (req, res) => {
     if (!ROLES.includes(role)) {
       return res.status(400).json({ message: `Role must be one of: ${ROLES.join(', ')}` });
     }
-    if (String(req.user._id) === id) {
+    if (req.user._id.equals(id.toLowerCase())) {
       return res.status(400).json({ message: 'You cannot change your own role' });
     }
 
-    const user = await User.findByIdAndUpdate(id, { role }, { new: true }).select('-password');
+    const user = await User.findByIdAndUpdate(id, { role }, { returnDocument: 'after' }).select('-password');
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }

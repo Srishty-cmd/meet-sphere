@@ -15,6 +15,13 @@ const { setIo } = require('./utils/socketHub');
 connectDB();
 
 const app = express();
+if (process.env.TRUST_PROXY_HOPS) {
+  const proxyHops = Number(process.env.TRUST_PROXY_HOPS);
+  if (!Number.isSafeInteger(proxyHops) || proxyHops < 1) {
+    throw new Error('TRUST_PROXY_HOPS must be a positive integer');
+  }
+  app.set('trust proxy', proxyHops);
+}
 
 // We'll create the HTTP server and Socket.IO instance inside startServer
 // so each listen attempt uses a fresh server and avoids double-listen errors.
@@ -25,7 +32,7 @@ app.use((req, res, next) => {
   console.log(`[HTTP] ${req.method} ${req.url}`);
   next();
 });
-app.use(express.json());
+app.use(express.json({ limit: '128kb' }));
 
 app.get('/', (req, res) => {
   res.json({ message: 'Community Event Platform API is running' });
@@ -44,6 +51,14 @@ app.use('/api/auth', authRoutes);
 app.use('/api/event-prep', eventPrepRoutes);
 app.use('/api/groups', groupRoutes);
 app.use('/api/admin', adminRoutes);
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.type === 'entity.too.large' ? 413 : error.type === 'entity.parse.failed' ? 400 : 500;
+  const message = { 413: 'Request body is too large', 400: 'Invalid JSON body', 500: 'Request failed' };
+  if (status === 500) console.error('Request failed:', error.name);
+  return res.status(status).json({ message: message[status] });
+});
 
 const PORT = parseInt(process.env.PORT, 10) || 5000;
 

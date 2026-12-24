@@ -4,6 +4,7 @@ const { emitToGroup, revokeGroupAccess } = require('../utils/socketHub');
 const Message = require('../models/Message');
 const { belongsToGroup } = require('../middleware/groupAccess');
 const attachments = require('../utils/groupAttachments');
+const { boundedText } = require('../utils/input');
 const {
   hasGeminiKey,
   callGeminiChat,
@@ -32,8 +33,10 @@ const createGroup = async (req, res) => {
     if (!isStaff(req.user)) {
       return res.status(403).json({ message: 'Only Core members can create groups' });
     }
-    const { name, description } = req.body;
-    if (!name) return res.status(400).json({ message: 'Group name is required' });
+    const { name, description = '' } = req.body ?? {};
+    if (!boundedText(name, 100) || !boundedText(description, 2000, { allowEmpty: true })) {
+      return res.status(400).json({ message: 'Provide a group name up to 100 characters and a description up to 2000 characters' });
+    }
 
     const newGroup = await Group.create({
       name,
@@ -176,12 +179,12 @@ const deleteMessage = async (req, res) => {
 
 const groupAiAssist = async (req, res) => {
   try {
-    const { prompt } = req.body;
-    if (!prompt || !String(prompt).trim()) {
-      return res.status(400).json({ message: 'Prompt is required' });
+    const { prompt } = req.body ?? {};
+    if (!boundedText(prompt, 4000)) {
+      return res.status(400).json({ message: 'Provide a prompt up to 4000 characters' });
     }
 
-    const text = String(prompt).trim();
+    const text = prompt.trim();
 
     if (!hasGeminiKey()) {
       return res.status(200).json({
@@ -197,7 +200,7 @@ const groupAiAssist = async (req, res) => {
         { role: 'system', content: GROUP_AI_SYSTEM },
         { role: 'user', content: text },
       ],
-      { max_tokens: 1024, temperature: 0.7 }
+      { maxOutputTokens: 1024 }
     );
 
     return res.status(200).json({ reply });

@@ -19,11 +19,15 @@ const User = require('../models/User');
 const Group = require('../models/Group');
 const Message = require('../models/Message');
 const eventRoutes = require('../routes/eventRoutes');
+const authRoutes = require('../routes/authRoutes');
+const adminRoutes = require('../routes/adminRoutes');
+const eventPrepRoutes = require('../routes/eventPrepRoutes');
 const attachChatSocket = require('../sockets/chatSocket');
 const { setIo, groupRoom } = require('../utils/socketHub');
 
 const uploadDir = mkdtempSync(path.join(tmpdir(), 'meetsphere-test-uploads-'));
 process.env.GROUP_UPLOAD_DIR = uploadDir;
+process.env.GEMINI_API_KEY = ''; // Integration tests use the local fallback only.
 const groupRoutes = require('../routes/groupRoutes');
 
 const testDatabase = `meetsphere_test_${randomUUID().replaceAll('-', '')}`;
@@ -47,6 +51,9 @@ before(async () => {
   app.use(express.json());
   app.use('/api/events', eventRoutes);
   app.use('/api/groups', groupRoutes);
+  app.use('/api/auth', authRoutes);
+  app.use('/api/admin', adminRoutes);
+  app.use('/api/event-prep', eventPrepRoutes);
   server = createServer(app);
   io = new Server(server);
   setIo(io);
@@ -164,4 +171,50 @@ test('only the organizer and admins can view or modify the event roster', async 
   assert.equal((await request(`${path}/roster`, { user: admin })).status, 200);
   assert.equal((await request(path, { user: admin, method: 'PUT', body: { title: 'Updated workshop' } })).status, 200);
   assert.equal((await request('/api/events/invalid', { user: owner })).status, 400);
+});
+
+test('auth validates signup roles, protects admin routes and limits repeated sign-in failures', async () => {
+  const signup = { email: 'signup@example.test', name: 'New user', password: 'Example123!' };
+  assert.equal((await request('/api/auth/register', { method: 'POST', body: { ...signup, role: 'admin' } })).status, 400);
+  assert.equal((await request('/api/auth/register', { method: 'POST', body: { ...signup, email: {} } })).status, 400);
+  const registered = await request('/api/auth/register', { method: 'POST', body: signup });
+  assert.equal(registered.status, 201);
+  assert.equal((await registered.json()).user.role, 'participant');
+  assert.equal((await request('/api/admin/users', { user: otherOrganizer })).status, 403);
+  assert.equal((await request('/api/admin/users', { user: admin })).status, 200);
+
+  const valid = await request('/api/auth/login', { method: 'POST', body: { email: signup.email, password: signup.password } });
+  assert.equal(valid.status, 200);
+  assert.ok((await valid.json()).token);
+  const body = { email: 'missing@example.test', password: 'Example123!' };
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await request('/api/auth/login', { method: 'POST', body })).status, 401);
+  }
+  const blocked = await request('/api/auth/login', { method: 'POST', body });
+  assert.equal(blocked.status, 429);
+  assert.ok(blocked.headers.get('retry-after'));
+});
+
+test('both AI endpoints validate requests and share a per-user quota', async () => {
+  const groupAi = `/api/groups/${group.id}/ai`;
+  const prepAi = '/api/event-prep/chat';
+  const prompt = { prompt: 'Suggest two agenda items' };
+  const prep = { eventName: 'Campus workshop', eventDetails: 'A small workshop', messages: [] };
+  assert.equal((await request(groupAi, { user: otherOrganizer, method: 'POST', body: prompt })).status, 403);
+  assert.equal((await request(prepAi, { user: owner, method: 'POST', body: { ...prep, messages: [{}] } })).status, 400);
+  assert.equal((await request(groupAi, { user: owner, method: 'POST', body: { prompt: 'x'.repeat(4001) } })).status, 400);
+  const reply = await request(groupAi, { user: owner, method: 'POST', body: prompt });
+  assert.equal(reply.status, 200);
+  assert.equal((await reply.json()).demo, true);
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await request(prepAi, { user: owner, method: 'POST', body: prep })).status, 200);
+  }
+  const blocked = await request(groupAi, { user: owner, method: 'POST', body: prompt });
+  assert.equal(blocked.status, 429);
+  assert.equal((await request(prepAi, { user: admin, method: 'POST', body: prep })).status, 200);
+  const linked = await request('/api/event-prep/save', {
+    user: otherOrganizer, method: 'POST', body: { title: 'Plan', blueprint: 'Details', linkedEventId: event.id },
+  });
+  assert.equal(linked.status, 403);
+  assert.equal((await request(`/api/events/${event.id}`, { user: owner, method: 'PUT', body: { date: 'invalid' } })).status, 400);
 });

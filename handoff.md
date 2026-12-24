@@ -42,7 +42,9 @@ npm audit               # Includes development tools
 
 The backend tests use a dedicated temporary database. Set `TEST_MONGO_URI` to a local test MongoDB instance if this machine cannot launch the bundled MongoDB binary. The suite creates and drops its own randomly named database.
 
-## Phase 2 progress
+## Phase 2 status
+
+Event ownership and roster privacy landed in `a38f806`. Group chat authorization, room revocation, and private attachments landed in `76ba199`. The request validation and rate-limit batch records its checks here.
 
 | Capability | Access |
 | --- | --- |
@@ -52,14 +54,19 @@ The backend tests use a dedicated temporary database. Set `TEST_MONGO_URI` to a 
 | Read or send group messages, upload or download attachments | Current group member |
 | Create groups | Core and admins |
 | Remove group members or delete group messages | Core organizer of that group or admin |
+| Use group `@ai` | Current group member through `POST /api/groups/:id/ai` |
+| Generate or save Event Prep | Core and admins. Linking a plan to an event requires organizer or admin access. |
 
-Verified HTTP permissions, authenticated attachment download and deletion, and Socket.IO access revocation against the local MongoDB service using `TEST_MONGO_URI`. The frontend smoke test and production build also passed. The bundled MongoDB binary failed to start on this Windows machine, so that fallback was not verified.
+Verified six backend integration tests against the local MongoDB service using `TEST_MONGO_URI`. They cover event privacy and ownership, admin access, authenticated attachment handling, Socket.IO access revocation, auth and AI input validation, and request limits. The frontend smoke test and production build passed, and `npm audit --omit=dev` reported zero findings. AI tests use demo mode without contacting Gemini. The bundled MongoDB binary failed to start on this Windows machine, so that fallback was not verified.
 
 Attachments use the authenticated message attachment route. The public `/uploads` endpoint is retired. Legacy files are supported when their stored filename resolves safely within the upload directory. Use `GROUP_UPLOAD_DIR` to set a different private storage directory. Cloud persistence remains deployment work. Group membership is open to signed-in users, so removal ends the current access and a subsequent join restores it.
 
+Request validation bounds JSON bodies, auth fields, group creation, event writes, and AI input. The API limits failed logins to 10 per IP per 15 minutes, signups to 10 per IP per hour, and combined AI requests to 8 per authenticated user per minute. These counters live in one API process. At deployment, verify `TRUST_PROXY_HOPS` against the actual trusted proxy path and use a shared rate-limit store if running multiple instances.
+
 ## Next phase and known gaps
 
-1. Finish request validation and rate limits for authentication and AI usage. Add integration coverage for the new boundaries.
-2. Phase 3 covers event joins, chat history synchronization after reconnects, and saved prep behavior. Phase 4 covers CI, persistent storage, deployment, and a live smoke check. Phase 5 covers recruiter documentation and the demo walkthrough.
+1. Start Phase 3 with event joins, chat history synchronization after reconnects, and consistent saved prep visibility. Verify the authenticated flow with two active clients.
+2. Phase 4 covers CI, persistent attachment storage, proxy and origin configuration, and a live smoke check. Validate live Gemini and Jitsi separately. Jitsi is a third-party meeting service, so Socket.IO room eviction does not enforce membership at the meeting provider.
+3. Phase 5 covers recruiter documentation and the demo walkthrough.
 
 The phase plan tracks work to do. Verify behavior in the current code before marking an item complete.

@@ -16,6 +16,7 @@ const {
 const { protect } = require('../middleware/authMiddleware');
 const { loadGroup, groupMemberOnly, groupManagerOnly } = require('../middleware/groupAccess');
 const validateId = require('../middleware/validateId');
+const { aiLimit } = require('../middleware/requestLimits');
 
 const router = express.Router();
 router.param('id', validateId);
@@ -51,7 +52,7 @@ function parseAttachment(req, res, next) {
 }
 
 router.get('/', protect, getGroups);
-router.post('/ai', protect, groupAiAssist);
+router.post('/:id/ai', protect, loadGroup, groupMemberOnly, aiLimit, groupAiAssist);
 router.post('/create', protect, createGroup);
 router.post('/:id/join', protect, joinGroup);
 router.post('/:id/leave', protect, leaveGroup);

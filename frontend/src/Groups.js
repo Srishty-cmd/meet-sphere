@@ -162,13 +162,14 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!messageInput.trim() || !socketRef.current) return;
+    const socket = socketRef.current;
+    if (!messageInput.trim() || !socket || !activeGroupId) return;
     
     const userInput = messageInput;
     
     // Immediately send user's message
-    socketRef.current.emit('sendMessage', {
-      groupId: activeGroup._id,
+    socket.emit('sendMessage', {
+      groupId: activeGroupId,
       text: userInput
     });
     
@@ -183,26 +184,24 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
       try {
         const response = await axios.post(
-          `${apiBase}/api/groups/ai`,
+          `${apiBase}/api/groups/${activeGroupId}/ai`,
           { prompt },
           { headers: authHeaders() }
         );
 
         const aiText = response.data.reply;
 
-        socketRef.current.emit('sendMessage', {
-          groupId: activeGroup._id,
-              text: `🤖 **AI Assistant:**\n${aiText}`
+        if (socketRef.current !== socket) return;
+        socket.emit('sendMessage', {
+          groupId: activeGroupId,
+          text: `🤖 **AI Assistant:**\n${aiText}`.slice(0, 4000),
         });
       } catch (err) {
         const friendly = getErrorMessage(
           err,
           'The Gemini assistant is unavailable right now. Please try again later.'
         );
-        socketRef.current.emit('sendMessage', {
-          groupId: activeGroup._id,
-              text: `🤖 **AI Error:** ${friendly}`
-        });
+        if (socketRef.current === socket) setError(friendly);
       }
     }
   };

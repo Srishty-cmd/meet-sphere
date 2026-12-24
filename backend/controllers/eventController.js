@@ -1,9 +1,24 @@
 const Event = require('../models/Event');
 const { isStaff, canManageResource } = require('../utils/roles');
+const { boundedText } = require('../utils/input');
+
+const eventFields = {
+  title: (value) => boundedText(value, 150),
+  description: (value) => boundedText(value, 5000),
+  date: (value) => boundedText(value, 40) && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value) && Number.isFinite(Date.parse(value)),
+  location: (value) => boundedText(value, 250),
+  category: (value) => boundedText(value, 100),
+};
+
+function validateEvent(body, partial = false) {
+  const fields = Object.keys(eventFields).filter((key) => !partial || Object.hasOwn(body, key));
+  if (!fields.length || fields.some((key) => !eventFields[key](body[key]))) return null;
+  return Object.fromEntries(fields.map((key) => [key, body[key].trim()]));
+}
 
 function publicEvent(event) {
   const { participants, ...details } = event.toObject();
-  return { ...details, participantCount: participants.length };
+  return { ...details, participantCount: participants?.length ?? 0 };
 }
 
 const getEvents = async (req, res) => {
@@ -34,18 +49,13 @@ const createEvent = async (req, res) => {
     if (!isStaff(req.user)) {
       return res.status(403).json({ message: 'Only Core Team members can create events' });
     }
-    const { title, description, date, location, category } = req.body;
-
-    if (!title || !description || !date || !location || !category) {
-      return res.status(400).json({ message: 'Please provide all fields' });
+    const fields = validateEvent(req.body ?? {});
+    if (!fields) {
+      return res.status(400).json({ message: 'Provide a valid title, description, date, location and category' });
     }
 
     const event = await Event.create({
-      title,
-      description,
-      date,
-      location,
-      category,
+      ...fields,
       createdBy: req.user._id,
       participants: [req.user._id],
     });
@@ -128,15 +138,12 @@ const updateEvent = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
 
-    const { title, description, date, location, category } = req.body;
     if (!canManageResource(req.user, event)) {
       return res.status(403).json({ message: 'Only the organizer or an admin can edit this event' });
     }
-    if (title !== undefined) event.title = title;
-    if (description !== undefined) event.description = description;
-    if (date !== undefined) event.date = date;
-    if (location !== undefined) event.location = location;
-    if (category !== undefined) event.category = category;
+    const fields = validateEvent(req.body ?? {}, true);
+    if (!fields) return res.status(400).json({ message: 'Provide valid event fields to update' });
+    event.set(fields);
 
     await event.save();
     return res.status(200).json(event);

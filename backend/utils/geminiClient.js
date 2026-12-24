@@ -34,7 +34,7 @@ function convertMessagesForGemini(messages) {
   return { contents, systemInstruction };
 }
 
-async function callGeminiChat(messages) {
+async function callGeminiChat(messages, { maxOutputTokens = 4096 } = {}) {
   if (!hasGeminiKey()) {
     throw new GeminiClientError(
       'Gemini is not configured on the server. Set GEMINI_API_KEY in the backend .env file.',
@@ -45,7 +45,7 @@ async function callGeminiChat(messages) {
   const apiKey = process.env.GEMINI_API_KEY.trim();
   const { contents, systemInstruction } = convertMessagesForGemini(messages);
 
-  const body = { contents };
+  const body = { contents, generationConfig: { maxOutputTokens } };
   if (systemInstruction) {
     body.system_instruction = systemInstruction;
   }
@@ -53,13 +53,14 @@ async function callGeminiChat(messages) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify(body)
   });
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = data.error?.message || res.statusText || 'Gemini request failed';
-    throw new GeminiClientError(`AI Error: ${msg}`, { statusCode: 502, code: 'gemini_api_error', rawMessage: msg });
+    throw new GeminiClientError('Gemini could not complete the request. Please try again later.', { statusCode: 502, code: 'gemini_api_error', rawMessage: msg });
   }
 
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -80,7 +81,7 @@ function handleGeminiRouteError(error, res, fallbackMessage) {
       code: error.code,
     });
   }
-  return res.status(500).json({ message: error.message || fallbackMessage });
+  return res.status(502).json({ message: fallbackMessage });
 }
 
 module.exports = {

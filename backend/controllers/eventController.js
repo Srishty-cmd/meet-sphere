@@ -1,6 +1,8 @@
 const Event = require('../models/Event');
 const { isStaff, canManageResource } = require('../utils/roles');
 const { boundedText } = require('../utils/input');
+const User = require('../models/User');
+const registrations = require('../utils/eventRegistrations');
 
 const eventFields = {
   title: (value) => boundedText(value, 150),
@@ -16,15 +18,10 @@ function validateEvent(body, partial = false) {
   return Object.fromEntries(fields.map((key) => [key, body[key].trim()]));
 }
 
-function publicEvent(event) {
-  const { participants, ...details } = event.toObject();
-  return { ...details, participantCount: participants?.length ?? 0 };
-}
-
 const getEvents = async (req, res) => {
   try {
     const events = await Event.find().sort({ createdAt: -1 });
-    res.status(200).json(events.map(publicEvent));
+    res.status(200).json(await registrations.publicEvents(events));
   } catch (error) {
     console.error("getEvents error:", error);
     res.status(500).json({ message: 'Failed to fetch events' });
@@ -37,7 +34,8 @@ const getEventById = async (req, res) => {
     if (!event) {
       return res.status(404).json({ message: 'Event not found' });
     }
-    res.status(200).json(publicEvent(event));
+    const [details] = await registrations.publicEvents([event]);
+    res.status(200).json(details);
   } catch (error) {
     console.error("getEventById error:", error);
     res.status(500).json({ message: 'Failed to fetch event details' });
@@ -75,34 +73,36 @@ const joinEvent = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
 
-    const alreadyJoined = event.participants.some(
-      (participantId) => participantId.toString() === req.user._id.toString()
-    );
-
-    if (alreadyJoined) {
-      return res.status(400).json({ message: 'You have already joined this event' });
-    }
-
     if (req.user.role === 'participant') {
-      const existingJoin = await Event.findOne({ participants: req.user._id });
-      if (existingJoin) {
-        return res.status(400).json({ message: 'As a participant, you can only join 1 event at a time.' });
+      if (!(await registrations.registerParticipant(event, req.user._id))) {
+        return res.status(409).json({ message: 'You can join one event at a time. Leave your current event before joining another.' });
       }
+    } else {
+      await Event.updateOne({ _id: eventId }, { $addToSet: { participants: req.user._id } });
     }
 
-    event.participants.push(req.user._id);
-    await event.save();
-
-    return res.status(200).json({ message: 'Joined event successfully' });
+    const updated = await Event.findById(eventId);
+    if (!updated) return res.status(404).json({ message: 'Event not found' });
+    const [details] = await registrations.publicEvents([updated]);
+    return res.json({ message: 'Joined event successfully', event: details });
   } catch (error) {
+    console.error('Event registration failed:', error.message);
     return res.status(500).json({ message: 'Failed to join event' });
   }
+};
+
+const leaveEvent = async (req, res) => {
+  const { eventId } = req.params;
+  await registrations.unregister(eventId, req.user._id);
+  const event = await Event.findById(eventId);
+  const [details] = await registrations.publicEvents(event ? [event] : []);
+  return res.json({ message: 'Left event successfully', event: details ?? null });
 };
 
 const getMyEvents = async (req, res) => {
   try {
     const events = await Event.find({ createdBy: req.user._id }).sort({ createdAt: -1 });
-    return res.status(200).json(events.map(publicEvent));
+    return res.status(200).json(await registrations.publicEvents(events));
   } catch (error) {
     return res.status(500).json({ message: 'Failed to fetch created events' });
   }
@@ -110,8 +110,11 @@ const getMyEvents = async (req, res) => {
 
 const getJoinedEvents = async (req, res) => {
   try {
-    const events = await Event.find({ participants: req.user._id }).sort({ createdAt: -1 });
-    return res.status(200).json(events.map(publicEvent));
+    const account = await User.findById(req.user._id).select('+participantEvent');
+    const membership = [{ participants: req.user._id }];
+    if (account?.participantEvent) membership.push({ _id: account.participantEvent });
+    const events = await Event.find({ $or: membership }).sort({ createdAt: -1 });
+    return res.status(200).json(await registrations.publicEvents(events));
   } catch (error) {
     return res.status(500).json({ message: 'Failed to fetch joined events' });
   }
@@ -123,8 +126,7 @@ const getRoster = async (req, res) => {
   if (!canManageResource(req.user, event)) {
     return res.status(403).json({ message: 'Only the organizer or an admin can view the event roster' });
   }
-  await event.populate('participants', 'name email role');
-  return res.json(event.participants);
+  return res.json(await registrations.getRoster(event));
 };
 
 const updateEvent = async (req, res) => {
@@ -188,13 +190,11 @@ const removeParticipant = async (req, res) => {
     if (!canManageResource(req.user, event)) {
       return res.status(403).json({ message: 'Only the organizer or an admin can manage this roster' });
     }
-    event.participants = event.participants.filter(p => p.toString() !== participantId);
-    await event.save();
-    
-    await event.populate('participants', 'name email role');
-    await event.populate('createdBy', 'name email role');
-    
-    return res.status(200).json(event);
+    await registrations.unregister(eventId, participantId);
+    const updated = await Event.findById(eventId);
+    if (!updated) return res.status(404).json({ message: 'Event not found' });
+    const [details] = await registrations.publicEvents([updated]);
+    return res.json({ ...details, participants: await registrations.getRoster(updated) });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to remove participant' });
   }
@@ -205,6 +205,7 @@ module.exports = {
   getEventById,
   createEvent,
   joinEvent,
+  leaveEvent,
   getMyEvents,
   getJoinedEvents,
   getRoster,

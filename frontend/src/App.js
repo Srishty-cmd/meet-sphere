@@ -113,6 +113,7 @@ function App() {
   const [eventsError, setEventsError] = useState("");
 
   const [joinedEventIds, setJoinedEventIds] = useState([]);
+  const [registrationStatus, setRegistrationStatus] = useState(null);
   const [joinMessage, setJoinMessage] = useState(null);
   const [loadingJoinId, setLoadingJoinId] = useState(null);
 
@@ -194,12 +195,10 @@ function App() {
       });
   }, []);
 
-  // ✅ Join event
-  const handleJoin = async (id) => {
+  const updateRegistration = async (id, leaving) => {
     const token = getStoredToken();
     if (!token) {
-      setJoinMessage({ type: "error", text: "You must log in to join an event." });
-      setTimeout(() => setJoinMessage(null), 3500);
+      navigate('/login');
       return;
     }
 
@@ -207,21 +206,27 @@ function App() {
     setLoadingJoinId(id);
 
     try {
-      await axios.post(`${API_BASE}/api/events/join/${id}`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
+      const { data } = await axios.request({
+        url: `${API_BASE}/api/events/join/${id}`,
+        method: leaving ? 'DELETE' : 'POST',
+        headers: { Authorization: `Bearer ${token}` },
       });
-      setJoinedEventIds((prev) => [...prev, id]);
-
-      // Refresh events so the dashboard participant lists update instantly
-      const evRes = await axios.get(`${API_BASE}/api/events`);
-      setEvents(evRes.data);
-
-      setJoinMessage({ type: "success", text: "Successfully joined the event!" });
+      if (token !== getStoredToken()) return;
+      setJoinedEventIds((prev) => leaving ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
+      setEvents((prev) => data.event
+        ? prev.map((item) => (item._id || item.id) === id ? data.event : item)
+        : prev.filter((item) => (item._id || item.id) !== id));
+      setDashboardRoster(null);
+      setDashboardShowParticipantsId(null);
+      setDashboardShowVolunteersId(null);
+      setDashboardShowCoreId(null);
+      setJoinMessage({ type: "success", text: data.message });
     } catch (err) {
-      setJoinMessage({ type: "error", text: getErrorMessage(err, "Failed to join event.") });
+      if (token === getStoredToken()) {
+        setJoinMessage({ type: "error", text: getErrorMessage(err, "Could not update registration.") });
+      }
     } finally {
       setLoadingJoinId(null);
-      setTimeout(() => setJoinMessage(null), 3500);
     }
   };
 
@@ -229,16 +234,27 @@ function App() {
   useEffect(() => {
     if (!currentUser) {
       setJoinedEventIds([]);
+      setRegistrationStatus(null);
+      setJoinMessage(null);
       return;
     }
     const token = getStoredToken();
     if (!token) return;
+    const request = new AbortController();
+    setRegistrationStatus('loading');
     axios
       .get(`${API_BASE}/api/events/joined-events`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }, signal: request.signal,
       })
-      .then((res) => setJoinedEventIds(res.data.map(e => e._id || e.id)))
-      .catch((err) => console.log("Failed to fetch joined events", err));
+      .then((res) => {
+        if (request.signal.aborted) return;
+        setJoinedEventIds(res.data.map(e => e._id || e.id));
+        setRegistrationStatus('ready');
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setRegistrationStatus('error');
+      });
+    return () => request.abort();
   }, [currentUser]);
 
   // ✅ LOGIN HANDLER (REAL BACKEND)
@@ -361,47 +377,6 @@ function App() {
   };
 
   // ✅ UI COMPONENTS
-
-  const renderEvents = () => {
-    if (loadingEvents) return <div className="spinner"></div>;
-    if (eventsError) return <div className="alert-error">{eventsError}</div>;
-
-    return (
-      <div className="event-grid">
-        {joinMessage && (
-          <div className={`alert-${joinMessage.type}`} style={{ gridColumn: "1 / -1" }}>
-            {joinMessage.text}
-          </div>
-        )}
-        {events.map((e) => (
-          <div key={e._id || e.id} className="event-card">
-            <h3>{e.title}</h3>
-            <div className="card-badges">
-              <span className={`badge badge-${e.category ? e.category.toLowerCase().replace(/\s+/g, '-') : 'other'}`}>
-                {e.category || 'Other'}
-              </span>
-            </div>
-            <p>
-              <span>Date:</span> {e.date}
-            </p>
-            <p>
-              <span>Location:</span> {e.location}
-            </p>
-            <button
-              onClick={() => handleJoin(e._id || e.id)}
-              disabled={loadingJoinId === (e._id || e.id) || joinedEventIds.includes(e._id || e.id)}
-            >
-              {loadingJoinId === (e._id || e.id)
-                ? "Joining..."
-                : joinedEventIds.includes(e._id || e.id)
-                  ? "Joined"
-                  : "Join"}
-            </button>
-          </div>
-        ))}
-      </div>
-    );
-  };
 
   const renderHome = () => (
     <section className="page-section home-page-container">
@@ -614,7 +589,9 @@ function App() {
           headers: { Authorization: `Bearer ${auth}` },
         });
 
-        setDashboardRoster({ id: eventId, members: res.data.participants });
+        const { participants, ...event } = res.data;
+        setDashboardRoster({ id: eventId, members: participants });
+        setEvents(prev => prev.map(item => item._id === eventId ? event : item));
         setDashboardMessage({ type: "success", text: "Participant removed." });
       } catch (err) {
         setDashboardMessage({ type: "error", text: getErrorMessage(err, "Failed to remove participant.") });
@@ -710,6 +687,8 @@ function App() {
           see the full description. If you created an event, use{" "}
           <strong>Edit</strong> to update it and save.
         </p>
+        {joinMessage && <div role={joinMessage.type === 'error' ? 'alert' : 'status'} className={`alert-${joinMessage.type}`}>{joinMessage.text}</div>}
+        {registrationStatus === 'error' && <p role="alert">Registrations could not be loaded. Refresh the dashboard to try again.</p>}
         {dashboardMessage && (
           <div
             className={`alert-${dashboardMessage.type}`}
@@ -735,6 +714,7 @@ function App() {
               const editing =
                 dashboardEdit && String(dashboardEdit._id) === String(id);
               const canManage = canManageResource(currentUser, ev);
+              const joined = joinedEventIds.includes(id);
 
               return (
                 <div key={id} className="event-card dashboard-event-card">
@@ -755,6 +735,15 @@ function App() {
                   <p>
                     <span>Location:</span> {ev.location}
                   </p>
+                  <p><span>Attendees:</span> {ev.participantCount ?? 0}</p>
+                  <button
+                    type="button"
+                    className="btn-dashboard btn-dashboard-view"
+                    onClick={() => updateRegistration(id, joined)}
+                    disabled={Boolean(loadingJoinId) || Boolean(currentUser && registrationStatus !== 'ready')}
+                  >
+                    {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : 'Join event'}
+                  </button>
                   {canManage && (
                     <div className="dashboard-actions">
                       <button

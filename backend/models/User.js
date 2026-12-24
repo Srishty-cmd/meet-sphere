@@ -23,6 +23,12 @@ const userSchema = new mongoose.Schema(
       enum: ['admin', 'core', 'volunteer', 'participant'],
       default: 'volunteer',
     },
+    participantEvent: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Event',
+      index: true,
+      select: false,
+    },
   },
   {
     timestamps: true,

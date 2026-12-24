@@ -218,3 +218,30 @@ test('both AI endpoints validate requests and share a per-user quota', async () 
   assert.equal(linked.status, 403);
   assert.equal((await request(`/api/events/${event.id}`, { user: owner, method: 'PUT', body: { date: 'invalid' } })).status, 400);
 });
+
+test('a participant can hold one registration across concurrent requests, retry it and leave', async () => {
+  const participant = await User.create({ name: 'Registrant', email: 'registrant@example.test', password: 'unused', role: 'participant' });
+  const other = await Event.create({
+    title: 'Career fair', description: 'A test event', category: 'Careers', location: 'Campus',
+    date: new Date('2030-05-03'), createdBy: owner._id,
+  });
+  const join = (id, method = 'POST') => request(`/api/events/join/${id}`, { user: participant, method });
+  const results = await Promise.all([join(event.id), join(other.id)]);
+  assert.deepEqual(results.map(response => response.status).sort(), [200, 409]);
+  const winner = (await results.find(response => response.ok).json()).event;
+  const loser = winner._id === event.id ? other.id : event.id;
+  const retries = await Promise.all([join(winner._id), join(winner._id)]);
+  assert.deepEqual(retries.map(response => response.status), [200, 200]);
+  assert.equal((await retries[0].json()).event.participantCount, winner.participantCount);
+
+  const joined = await request('/api/events/joined-events', { user: participant });
+  assert.deepEqual((await joined.json()).map(item => item._id), [winner._id]);
+  const roster = await request(`/api/events/${winner._id}/roster`, { user: owner });
+  assert.ok((await roster.json()).some(person => person._id === participant.id));
+
+  assert.equal((await join(winner._id, 'DELETE')).status, 200);
+  assert.equal((await join(winner._id, 'DELETE')).status, 200);
+  assert.equal((await join(loser)).status, 200);
+  assert.equal((await request(`/api/events/${loser}/participants/${participant.id}`, { user: owner, method: 'DELETE' })).status, 200);
+  assert.equal((await join(winner._id)).status, 200);
+});

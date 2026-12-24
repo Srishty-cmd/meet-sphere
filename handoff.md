@@ -63,9 +63,14 @@ Attachments use the authenticated message attachment route. The public `/uploads
 
 Request validation bounds JSON bodies, auth fields, group creation, event writes, and AI input. The API limits failed logins to 10 per IP per 15 minutes, signups to 10 per IP per hour, and combined AI requests to 8 per authenticated user per minute. These counters live in one API process. At deployment, verify `TRUST_PROXY_HOPS` against the actual trusted proxy path and use a shared rate-limit store if running multiple instances.
 
-## Next phase and known gaps
+## Phase 3 progress
 
-1. Start Phase 3 with event joins, chat history synchronization after reconnects, and consistent saved prep visibility. Verify the authenticated flow with two active clients.
+- Event registration is available on the dashboard. Repeat joins and leaves are idempotent. Participants can hold one registration at a time, including for past events, until they leave, are removed, or the event is deleted. Core, admin and volunteer users can join multiple events. The participant slot is a conditional single-document write, and legacy event rosters are still read without a migration.
+- Verified concurrent joins into different events, repeated joins and leaves, roster/count agreement, and organizer removal using local MongoDB. The frontend dashboard join/leave test and production build passed.
+
+## Next work and known gaps
+
+1. Finish Phase 3 with chat history synchronization after reconnects and consistent saved prep visibility. Verify the authenticated flow with two active clients.
 2. Phase 4 covers CI, persistent attachment storage, proxy and origin configuration, and a live smoke check. Validate live Gemini and Jitsi separately. Jitsi is a third-party meeting service, so Socket.IO room eviction does not enforce membership at the meeting provider.
 3. Phase 5 covers recruiter documentation and the demo walkthrough.
 

@@ -42,4 +42,6 @@ const eventSchema = new mongoose.Schema(
   }
 );
 
+eventSchema.index({ participants: 1 });
+
 module.exports = mongoose.model('Event', eventSchema);

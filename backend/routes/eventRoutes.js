@@ -7,6 +7,7 @@ const {
   getMyEvents,
   getRoster,
   joinEvent,
+  leaveEvent,
   updateEvent,
   deleteEvent,
   removeParticipant,
@@ -26,6 +27,7 @@ router.get('/:id/roster', protect, getRoster);
 router.get('/:id', getEventById);
 router.post('/create', protect, createEvent);
 router.post('/join/:eventId', protect, joinEvent);
+router.delete('/join/:eventId', protect, leaveEvent);
 router.put('/:id', protect, updateEvent);
 router.delete('/:id', protect, deleteEvent);
 router.delete('/:eventId/participants/:participantId', protect, removeParticipant);

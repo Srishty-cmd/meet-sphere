@@ -59,7 +59,7 @@ function Home({ currentUser, events = [] }) {
         <div className="futuristic-card upcoming-card">
           <div className="card-header">
             <h3><span className="icon">📅</span> Upcoming Events</h3>
-            <button className="text-btn-subtle" onClick={() => navigate('/home')}>View All →</button>
+            <button className="text-btn-subtle" onClick={() => navigate('/dashboard')}>View All →</button>
           </div>
           
           {upcomingEvent ? (

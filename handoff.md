@@ -74,6 +74,7 @@ Request validation bounds JSON bodies, auth fields, group creation, event writes
 ## Phase 4 progress
 
 - GitHub Actions now runs a clean workspace install, backend integration tests against an isolated MongoDB service, frontend tests, the production build, and the runtime dependency audit on pushes and pull requests. Local Windows tests can still use `TEST_MONGO_URI`.
+- Production uploads are persisted in MongoDB GridFS after validation in a private staging directory. The authenticated download route supports both GridFS uploads and legacy files on disk. Local development defaults to disk and can exercise GridFS with `GROUP_UPLOAD_STORAGE=gridfs`. No legacy files are moved automatically. Tests verified multi-chunk storage and deletion, staged-file cleanup, access controls, and an authenticated legacy download.
 
 ## Next work and known gaps
 

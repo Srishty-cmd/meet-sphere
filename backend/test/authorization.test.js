@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { mkdtempSync } = require('node:fs');
-const { readdir, rm } = require('node:fs/promises');
+const { readdir, rm, writeFile } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -27,6 +27,7 @@ const { setIo, groupRoom } = require('../utils/socketHub');
 
 const uploadDir = mkdtempSync(path.join(tmpdir(), 'meetsphere-test-uploads-'));
 process.env.GROUP_UPLOAD_DIR = uploadDir;
+process.env.GROUP_UPLOAD_STORAGE = 'gridfs';
 process.env.GEMINI_API_KEY = ''; // Integration tests use the local fallback only.
 const groupRoutes = require('../routes/groupRoutes');
 
@@ -101,7 +102,7 @@ function attachmentForm(contents) {
 
 test('group history and attachment access require membership before file handling', async () => {
   const messages = `/api/groups/${group.id}/messages`;
-  const contents = '%PDF-1.4\n%%EOF\n';
+  const contents = '%PDF-1.4\n' + 'test content\n'.repeat(30000) + '%%EOF\n';
   assert.equal((await request(messages)).status, 401);
   assert.equal((await request(messages, { user: otherOrganizer })).status, 403);
   assert.equal((await request(`${messages}/upload`, {
@@ -117,7 +118,10 @@ test('group history and attachment access require membership before file handlin
   assert.equal(upload.status, 201);
   const message = await upload.json();
   const attachment = `${messages}/${message._id}/attachment`;
-  assert.equal((await readdir(uploadDir)).length, 1);
+  assert.equal(message.attachmentId, undefined);
+  assert.deepEqual(await readdir(uploadDir), []);
+  assert.equal(await mongoose.connection.collection('groupAttachments.files').countDocuments(), 1);
+  assert.ok(await mongoose.connection.collection('groupAttachments.chunks').countDocuments() > 1);
   assert.equal((await request(message.fileUrl)).status, 404);
   assert.equal((await request(attachment, { user: otherOrganizer })).status, 403);
   const download = await request(attachment, { user: attendee });
@@ -128,6 +132,19 @@ test('group history and attachment access require membership before file handlin
   assert.equal((await request(`${messages}/${message._id}`, { user: admin, method: 'DELETE' })).status, 200);
   assert.equal((await request(attachment, { user: attendee })).status, 404);
   assert.deepEqual(await readdir(uploadDir), []);
+  assert.equal(await mongoose.connection.collection('groupAttachments.files').countDocuments(), 0);
+  assert.equal(await mongoose.connection.collection('groupAttachments.chunks').countDocuments(), 0);
+});
+
+test('legacy attachments can still be downloaded with group membership', async () => {
+  await writeFile(path.join(uploadDir, 'legacy.pdf'), '%PDF-1.4\n%%EOF\n');
+  const message = await Message.create({
+    groupId: group._id, sender: owner._id, fileType: 'pdf', fileUrl: '/uploads/legacy.pdf', originalFileName: 'legacy.pdf',
+  });
+  const url = `/api/groups/${group.id}/messages/${message.id}/attachment`;
+  assert.equal((await request(url, { user: otherOrganizer })).status, 403);
+  assert.equal(await (await request(url, { user: owner })).text(), '%PDF-1.4\n%%EOF\n');
+  assert.equal((await request(`/api/groups/${group.id}/messages/${message.id}`, { user: owner, method: 'DELETE' })).status, 200);
 });
 
 test('group moderation revokes access to live rooms and chat history', { timeout: 10000 }, async () => {

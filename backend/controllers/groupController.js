@@ -97,6 +97,7 @@ const getMessages = async (req, res) => {
 // Upload a file and create a message
 const uploadFileMessage = async (req, res) => {
   let saved = false;
+  let attachmentId;
   try {
     const { id } = req.group;
     if (!req.file) {
@@ -111,12 +112,20 @@ const uploadFileMessage = async (req, res) => {
     if (!fileType) return res.status(415).json({ message: 'Attachment content does not match its file type' });
 
     const fileUrl = `/uploads/${filename}`;
+    attachmentId = await attachments.persistFile(req.file);
+    if (attachmentId) {
+      await attachments.removeFile(filename);
+      if (!(await belongsToGroup(id, req.user._id))) {
+        return res.status(403).json({ message: 'Group membership required' });
+      }
+    }
 
     const newMessage = await Message.create({
       groupId: id,
       sender: req.user._id,
       text: '',
       fileUrl,
+      attachmentId,
       fileType,
       originalFileName: originalname,
     });
@@ -129,15 +138,17 @@ const uploadFileMessage = async (req, res) => {
   } catch (error) {
     res.status(500).json({ message: 'Failed to upload file message' });
   } finally {
-    if (!saved) await attachments.removeFile(req.file?.filename);
+    if (!saved && !attachmentId) await attachments.removeFile(req.file?.filename);
+    if (!saved && attachmentId) await attachments.deleteStoredFile(attachmentId);
   }
 };
 
 const downloadAttachment = async (req, res, next) => {
-  const message = await Message.findOne({ _id: req.params.messageId, groupId: req.group._id });
+  const message = await Message.findOne({ _id: req.params.messageId, groupId: req.group._id }).select('+attachmentId');
   const name = attachments.getStoredName(message?.fileUrl);
-  if (!name) return res.status(404).json({ message: 'Attachment not found' });
+  if (!message?.attachmentId && !name) return res.status(404).json({ message: 'Attachment not found' });
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
+  if (message.attachmentId) return attachments.streamFile(message.attachmentId, message.originalFileName, res);
   return res.download(name, message.originalFileName || name, { root: attachments.directory, cacheControl: false }, (error) => {
     if (!error) return;
     if (error.status === 404 && !res.headersSent) return res.status(404).json({ message: 'Attachment not found' });
@@ -166,10 +177,10 @@ const removeMember = async (req, res) => {
 const deleteMessage = async (req, res) => {
   try {
     const { messageId } = req.params;
-    const message = await Message.findOneAndDelete({ _id: messageId, groupId: req.group._id });
+    const message = await Message.findOneAndDelete({ _id: messageId, groupId: req.group._id }).select('+attachmentId');
     if (!message) return res.status(404).json({ message: 'Message not found in this group' });
 
-    await attachments.removeFile(attachments.getStoredName(message.fileUrl));
+    await attachments.deleteStoredFile(message.attachmentId, message.fileUrl);
     emitToGroup(req.group.id, 'messageDeleted', message.id);
     res.status(200).json({ message: 'Message deleted successfully', messageId: message.id });
   } catch (error) {

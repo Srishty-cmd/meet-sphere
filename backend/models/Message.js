@@ -19,6 +19,10 @@ const messageSchema = new mongoose.Schema({
     type: String,
     default: null,
   },
+  attachmentId: {
+    type: mongoose.Schema.Types.ObjectId,
+    select: false,
+  },
   fileType: {
     type: String,
     enum: ['image', 'video', 'pdf', 'none'],
@@ -28,7 +32,10 @@ const messageSchema = new mongoose.Schema({
     type: String,
     default: '',
   }
-}, { timestamps: true });
+}, {
+  timestamps: true,
+  toJSON: { transform: (doc, value) => { delete value.attachmentId; } },
+});
 
 messageSchema.index({ groupId: 1, createdAt: 1, _id: 1 });
 

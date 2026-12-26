@@ -3,7 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const path = require('path');
-const dotenv = require('dotenv');
+require('./config/env');
 const connectDB = require('./config/db');
 const eventRoutes = require('./routes/eventRoutes');
 const authRoutes = require('./routes/authRoutes');
@@ -11,7 +11,6 @@ const eventPrepRoutes = require('./routes/eventPrepRoutes');
 const groupRoutes = require('./routes/groupRoutes');
 const Message = require('./models/Message');
 
-dotenv.config();
 connectDB();
 
 const app = express();

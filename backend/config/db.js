@@ -1,11 +1,16 @@
 const mongoose = require('mongoose');
+const { isProduction, MONGO_URI } = require('./env');
 
 const connectDB = async () => {
   try {
-    const connection = await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/community-events');
+    const connection = await mongoose.connect(MONGO_URI);
     console.log(`MongoDB connected: ${connection.connection.host}`);
   } catch (error) {
-    console.error(`MongoDB Atlas connection error: ${error.message}`);
+    console.error(`MongoDB connection error: ${error.message}`);
+    if (isProduction) {
+      // Never fall back to a temporary database in production: data would be lost on restart.
+      process.exit(1);
+    }
     console.log('Falling back to local in-memory MongoDB (mongodb-memory-server) to allow the app to start...');
     try {
       const { MongoMemoryServer } = require('mongodb-memory-server');

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { isStaff } = require('../utils/roles');
 const EventPrep = require('../models/EventPrep');
 const {
   hasGeminiKey,
@@ -227,7 +228,7 @@ function buildDemoReply(eventName, eventDetails, messages) {
 
 const chatPrep = async (req, res) => {
   try {
-    if (req.user.role !== 'core') {
+    if (!isStaff(req.user)) {
       return res.status(403).json({ message: 'Only Core team members are permitted to generate blueprints' });
     }
     const { eventName, eventDetails, messages = [] } = req.body;
@@ -275,7 +276,7 @@ const chatPrep = async (req, res) => {
 
 const savePrep = async (req, res) => {
   try {
-    if (req.user.role !== 'core') {
+    if (!isStaff(req.user)) {
       return res.status(403).json({ message: 'Only Core team members are permitted to save blueprints' });
     }
     const { title, details, blueprint, linkedEventId } = req.body;

@@ -281,7 +281,6 @@ export default function Login({
           className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3.5 text-base text-slate-200 outline-none transition-all duration-300 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 focus:bg-slate-900/80"
         >
           <option value="volunteer">General Volunteer</option>
-          <option value="core">Core Team</option>
           <option value="participant">Participant</option>
         </select>
       </div>

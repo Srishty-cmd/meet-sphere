@@ -1,9 +1,11 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { SELF_ASSIGNABLE_ROLES } = require('../utils/roles');
+const { JWT_SECRET } = require('../config/env');
 
 const generateToken = (userId) =>
-  jwt.sign({ id: String(userId) }, process.env.JWT_SECRET || 'dev-secret', {
+  jwt.sign({ id: String(userId) }, JWT_SECRET, {
     expiresIn: '7d',
   });
 
@@ -33,7 +35,8 @@ const registerUser = async (req, res) => {
       name,
       email,
       password: hashedPassword,
-      role: ['core', 'volunteer', 'participant'].includes(role) ? role : 'volunteer',
+      // Core and admin roles can never be chosen at signup; an admin promotes users.
+      role: SELF_ASSIGNABLE_ROLES.includes(role) ? role : 'participant',
     });
 
     return res.status(201).json({

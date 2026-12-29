@@ -8,11 +8,12 @@ module.exports = async (req, res) => {
   if (![7, 30, 90].includes(days)) return res.status(400).json({ message: 'Choose 7, 30 or 90 days.' });
   const now = new Date();
   const [users, events, recent] = await Promise.all([
-    User.find().select('role participantEvent').lean(),
+    User.find().select('name role participantEvent').lean(),
     Event.find().select('title category date durationMinutes participants checkIns.user createdBy bookingDays teamRequests.status')
       .sort({ date: 1 }).lean(),
     Activity.find({ reminder: { $exists: false } }).select('title action actor createdAt').sort({ createdAt: -1 }).limit(5).lean(),
   ]);
+  const names = new Map(users.map(u => [String(u._id), u.name]));
   const roles = { admin: 0, core: 0, volunteer: 0, participant: 0 };
   const attendees = new Set();
   const legacy = new Map();
@@ -50,7 +51,7 @@ module.exports = async (req, res) => {
       if (Object.hasOwn(trend, day)) trend[day] += count;
     }
     categories.set(e.category, (categories.get(e.category) || 0) + 1);
-    return { id, title: e.title, date: e.date, owner: e.createdBy, status, pending, registered: roster.size, checkedIn };
+    return { id, title: e.title, date: e.date, owner: names.get(String(e.createdBy)), status, pending, registered: roster.size, checkedIn };
   });
   res.set('Cache-Control', 'private, no-store').json({
     totals, roles, recent, rows, trend: Object.entries(trend).map(([day, count]) => ({ day, count })),

@@ -21,7 +21,7 @@ function attachChatSocket(io) {
       const token = socket.handshake.auth && socket.handshake.auth.token;
       if (!token) return next(new Error('Authentication required'));
       const decoded = jwt.verify(token, JWT_SECRET);
-      const user = await User.findById(decoded.id).select('-password');
+      const user = await User.forSession(decoded);
       if (!user) return next(new Error('Authentication required'));
       socket.user = user;
       return next();

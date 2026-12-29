@@ -1,0 +1,60 @@
+﻿.ms-directory { color:var(--ink); font-size:14px }
+.ms-directory :is(button,select,input) {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; width:auto;
+  font:inherit; font-size:13px; font-weight:550; background:var(--paper); color:var(--ink);
+  padding:9px 12px; border:1px solid var(--line); border-radius:9px; min-height:39px;
+}
+.ms-directory button:not(:disabled):hover { border-color:var(--accent); color:var(--accent) }
+.ms-directory button:disabled { opacity:.5; cursor:not-allowed }
+.ms-directory button.primary { background:#5147d8; color:white; border-color:transparent }
+.ms-directory button.primary:not(:disabled):hover { color:white; background:#4138bb }
+.ms-directory p, .ms-directory small,.ms-pagination { color:var(--muted) }
+.ms-directory [role=alert],.ms-directory [role=status] { margin:16px 0 }
+.ms-filters,.ms-buttons { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.ms-filters { margin-bottom:20px }
+.ms-filters label { display:flex; align-items:center; position:relative; flex:1; min-width:180px; color:var(--muted) }
+.ms-filters svg { position:absolute; left:12px }
+.ms-filters input { padding-left:39px; width:100%; font-weight:450 }
+.ms-directory-table { overflow:auto }
+.ms-directory table { width:100%; text-align:left; font-size:13px }
+.ms-directory th { background:var(--base); font-weight:600; color:var(--muted) }
+.ms-directory th button { border:none; background:none; color:inherit; padding:0 }
+.ms-directory :is(td,th) { border-bottom:1px solid var(--line); padding:8px 12px; white-space:nowrap }
+.ms-directory td { padding-block:15px }
+.ms-directory tr:hover td { background:var(--base) }
+.ms-directory td a { display:flex; gap:12px; align-items:center; font-weight:600; color:var(--ink) }
+.ms-directory td b { border-radius:50%; background:#e9e8ff; color:#5147c9; width:36px; height:36px; display:grid; place-items:center; flex:none }
+.ms-directory td span { white-space:normal; min-width:135px; max-width:360px }
+.ms-directory td small { display:block; font-weight:450; font-size:12px }
+.ms-state { display:inline-flex; align-items:center; gap:6px; background:#dcf7ee; color:#096547; padding:4px 9px; font-size:12px; border-radius:16px; font-weight:600 }
+.ms-directory td .ms-state { min-width:0 }
+.ms-state::before { content:""; width:6px; height:6px; background:currentColor; border-radius:50% }
+.ms-state.paused,.ms-directory button.danger { background:#ffe9eb; color:#a02239 }
+.ms-pagination { padding-top:18px; font-size:13px }
+.ms-drawer { margin:0 0 0 auto; inset:0; height:100dvh; max-height:none; width:min(480px,100%); max-width:100%; padding:0; border:none;
+  background:var(--paper); color:var(--ink); box-shadow:-18px 0 60px #111b3322; overflow:auto; overscroll-behavior:contain }
+.ms-drawer::backdrop { background:#0e173666 }
+.ms-drawer>div { padding:0 25px 30px; min-height:100% }
+.ms-drawer>div>.ms-between { position:sticky; top:0; background:var(--paper); padding:18px 0; z-index:1 }
+.ms-drawer section { border-top:1px solid var(--line); padding:20px 0 }
+.ms-drawer p { margin-top:6px; font-size:13px }
+.ms-drawer article { margin-top:15px; font-size:13px }
+.ms-drawer a { color:var(--accent); font-weight:600 }
+.ms-drawer .ms-buttons { margin:12px 0 }
+.ms-access select { flex:1 }
+@media(max-width:640px){
+  .ms-filters label { flex-basis:100% }
+  .ms-directory :is(button,select) { padding:8px; font-size:12px }
+  .ms-directory .ms-panel { padding:12px }
+  .ms-directory-table table,.ms-directory-table tbody { display:block }
+  .ms-directory-table thead { display:block }
+  .ms-directory-table thead tr { display:flex; justify-content:space-between; background:var(--base) }
+  .ms-directory-table th { padding:0; border:none }
+  .ms-directory-table th:nth-child(n+4) { display:none }
+  .ms-directory-table tbody tr { display:grid; grid-template-columns:1fr auto; align-items:center; padding:12px 0; border-bottom:1px solid var(--line) }
+  .ms-directory-table td { border:none; padding:4px }
+  .ms-directory-table td:first-child { grid-column:1/-1 }
+  .ms-directory-table td:nth-child(3),.ms-directory-table td:last-child { display:none }
+  .ms-directory-table td:nth-child(2) { padding-left:52px }
+  .ms-directory-table td span { min-width:0 }
+}

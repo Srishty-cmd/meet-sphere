@@ -37,6 +37,7 @@ test('admin navigation, directory search, inbox, responsive theme and logout', a
   await search.fill('Alex');
   await page.getByRole('link', { name:/Alex Attendee/ }).click();
   await expect(page.locator('main')).toContainText(USERS.attendee.email);
+  await button('Close user profile').click();
   await search.fill('Design meetup');
   await page.locator('header').getByText('Design meetup').click();
   await expect(page.locator('.dashboard-event-card')).toHaveCount(1);
@@ -63,4 +64,74 @@ test('admin navigation, directory search, inbox, responsive theme and logout', a
   await page.goto('/dashboard');
   await expect(page.getByRole('navigation', { name:'Administration' })).toHaveCount(0);
   await expect(page.getByText('My Events', { exact:false }).first()).toBeVisible();
+});
+
+test('admin filters accounts, confirms changes and revokes a suspended session', async ({ page, request }) => {
+  const person = { name:'Sam Directory', email:'directory@e2e.test', password:PASSWORD.replace('-', ''), role:'participant' };
+  const signup = await request.post('/api/auth/register', { data:person });
+  expect(signup.status()).toBe(201);
+  const login = () => request.post('/api/auth/login', { data:{ email:person.email, password:person.password } });
+  const previous = (await (await login()).json()).token;
+  const oldSession = () => request.get('/api/auth/me', { headers:{ Authorization:'Bearer ' + previous } });
+  expect((await oldSession()).status()).toBe(200);
+  await page.goto('/login');
+  await page.getByLabel('Email Address').fill(USERS.admin.email);
+  await page.getByPlaceholder('Enter your password').fill(PASSWORD);
+  await page.getByRole('button', { name:'Login to your space' }).click();
+  await page.getByRole('navigation').getByText('Users', {exact:true}).click();
+  const button = name => page.getByRole('button', { name, exact:true });
+  const drawer = page.getByRole('dialog');
+  await page.getByLabel('Rows per page').selectOption('5');
+  await button('Next').click();
+  await expect(page.getByText(/Page 2 of 2/)).toBeVisible();
+  await page.getByLabel('Filter role').selectOption('participant');
+  await page.getByLabel('Search directory').fill('sam directory');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.locator('tbody')).toContainText(person.email);
+  await page.screenshot({path:test.info().outputPath('users.png')});
+  // Inspect the actual file without triggering Edge's native download teardown on Windows.
+  await page.evaluate(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download) return click.call(this);
+      window.csvDownload = { name: this.download, href: this.href };
+      HTMLAnchorElement.prototype.click = click;
+    };
+  });
+  await button('Export CSV').click();
+  await page.waitForFunction(() => !!window.csvDownload);
+  const { name, csv } = await page.evaluate(async () => ({
+    name: window.csvDownload.name,
+    csv: await (await fetch(window.csvDownload.href)).text(),
+  }));
+  expect(name).toBe('meetsphere-users.csv');
+  expect(csv).toContain(person.email);
+  expect(csv).not.toContain(USERS.attendee.email);
+  await page.getByText(person.name,{exact:false}).first().click();
+  await expect(drawer).toContainText(person.email);
+  await button('Suspend account').click();
+  await button('Cancel').click();
+  expect((await oldSession()).status()).toBe(200);
+  await button('Suspend account').click();
+  await button('Confirm change').click();
+  await expect(button('Reactivate account')).toBeVisible();
+  expect((await oldSession()).status()).toBe(401);
+  expect((await login()).status()).toBe(403);
+  await button('Reactivate account').click();
+  await button('Confirm change').click();
+  await expect(button('Suspend account')).toBeVisible();
+  expect((await oldSession()).status()).toBe(401);
+  const fresh = await login();
+  expect(fresh.status()).toBe(200);
+  expect((await request.get('/api/auth/me',{headers:{ Authorization:'Bearer ' + (await fresh.json()).token }})).status()).toBe(200);
+  await page.getByLabel('Account role').selectOption('volunteer');
+  await button('Change role').click();
+  await button('Confirm change').click();
+  await expect(drawer).toContainText('Changed Sam Directory from participant to volunteer');
+  await page.setViewportSize({ width:375,height:812 });
+  await button('Close user profile').click();
+  await expect(page.getByText(/No matching accounts/)).toBeVisible();
+  await page.getByLabel('Filter role').selectOption('volunteer');
+  await expect(page.locator('tbody')).toContainText(person.email);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });

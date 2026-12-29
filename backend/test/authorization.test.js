@@ -991,3 +991,54 @@ test('admin overview uses unique legacy and current participants and tracks admi
   assert.equal(after.rows.find(r => r.id === item.id).registered, 1);
   assert.equal((await (await request('/api/events/' + item.id)).json()).bookingDays, undefined);
 });
+
+test('admin directory filters, CSV safety, verified work and access changes', { timeout:15000 }, async () => {
+  const person = await User.create({ name:'=Example, Person', role:'volunteer', email:'directory@example.test', password:'unused' });
+  await Event.create({ title:'Directory event', category:'Training', description:'Stats', date:new Date('2020-03-01'),
+    location:'Campus', createdBy:owner._id, work:{ assignments:[{assignee:person._id, state:'Completed', hours:3}] } });
+  const url = '/api/admin/users/';
+  const path = url + person.id;
+  const change = (account, endpoint, body, user=admin) => request(url+account.id+'/'+endpoint, { method:'PATCH', user, body });
+  const query = '/api/admin/users?page=1&size=5&q=directory%40&role=volunteer&status=active';
+  const result = await (await request(query, {user:admin})).json();
+  assert.equal(result.total, 1);
+  assert.equal(result.rows[0].password, undefined);
+  assert.equal(result.rows[0].suspended, false);
+  assert.equal((await request(path,{user:owner})).status,403);
+  const history = await (await request(path,{user:admin})).json();
+  assert.equal(history.history[0].hours,3);
+  assert.equal(history.profile.sessionVersion,undefined);
+  assert.match(await (await request(query+'&format=csv',{user:admin})).text(), /"'=Example, Person"/);
+  assert.equal((await change(admin,'status',{suspended:true})).status,400);
+  assert.equal((await change(admin,'role',{role:'core'})).status,400);
+  assert.equal((await change(person,'status',{suspended:true},owner)).status,403);
+  assert.equal((await change(person,'role',{role:'invalid'})).status,400);
+  const socket = connectSocket(base,{auth:{token:token(person)},reconnection:false,transports:['websocket']});
+  try {
+    await once(socket,'connect');
+    const closed = once(socket,'disconnect');
+    assert.equal((await change(person,'status',{suspended:true})).status,200);
+    await closed;
+    assert.equal((await request('/api/auth/me',{user:person})).status,401);
+    const denied = once(socket,'connect_error');
+    socket.connect();
+    await denied;
+    assert.equal((await change(person,'status',{suspended:false})).status,200);
+    assert.equal((await request('/api/auth/me',{user:person})).status,401);
+    assert.equal((await change(person,'role',{role:'core',expected:'participant'})).status,409);
+    assert.equal((await change(person,'role',{role:'core',expected:'volunteer'})).status,200);
+    const data = await (await request(path,{user:admin})).json();
+    assert.equal(data.profile.role,'core');
+    assert.equal(data.activity.length,3);
+  } finally { socket.close(); }
+});
+
+test('competing admin suspensions cannot disable both administrators', async () => {
+  const pair = await User.create(['first','second'].map(name => ({
+    name, email:name+'-admin@example.test', role:'admin', password:'unused',
+  })));
+  const responses = await Promise.all(pair.map((user,i) => request('/api/admin/users/'+pair[1-i].id+'/status',
+    { user, method:'PATCH', body:{suspended:true} })));
+  assert.equal(responses.filter(r=>r.ok).length,1);
+  assert.equal(await User.countDocuments({_id:{$in:pair.map(u=>u._id)},suspended:true}),1);
+});

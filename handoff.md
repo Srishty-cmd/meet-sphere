@@ -164,11 +164,26 @@ Production build, 17 frontend tests and the Admin browser test passed. Existing 
 19. Manual, socket and minute refresh, loading, retry and empty states.
 20. API and Edge regression coverage for permissions, admission counts, trends and filtering.
 
-The production build, 26 backend tests, 17 frontend tests and 9 Edge tests passed. Verified the signed-out dashboard redirect on port 3001. Older registrations have no booking timestamps. See README for count definitions. The overview reads projected records in memory and the directory loads all users. Add pagination and database aggregation for larger deployments.
+The production build, 26 backend tests, 17 frontend tests and 9 Edge tests passed. Verified the signed-out dashboard redirect on port 3001. Older registrations have no booking timestamps. See README for count definitions. The overview reads projected records in memory. Consider database aggregation for larger deployments.
+
+## Phase 12C - User management, changes 21-30
+
+21. Server-side name and email search in the directory and global search.
+22. Role and account status filters.
+23. Pagination and sorting with responsive account rows.
+24. Profile drawer with event participation, verified contributions and activity.
+25. Filtered CSV export across all pages.
+26. Role changes with confirmation and ownership and active booking checks.
+27. Suspension and reactivation with confirmation.
+28. Session invalidation for API access and Socket.IO with a fresh login after reactivation.
+29. Serialized access changes, protection against self-modification and audit records.
+30. Integration and browser tests covering simultaneous suspensions, CSV, filters, login and session revocation.
+
+The user table uses native HTML controls and MongoDB pagination. Suspended accounts keep their current seats and cannot take a waitlist seat. Account updates and audit records remain separate writes. A browser test initially used a seed password containing a hyphen, which the signup form disallows. Updated only the fixture. The native CSV download closed headless Edge during teardown. The test now checks the generated file name and filtered blob before the native download. The production build, 28 backend tests, 17 frontend tests and all 10 Edge tests passed on the final run.
 
 ## Next work and known gaps
 
-- Next implement 12C user management, including role changes, account status, last-admin protection and CSV export. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12D event management with a searchable table and details drawer. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

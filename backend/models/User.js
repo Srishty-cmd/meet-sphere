@@ -18,6 +18,8 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    suspended: { type: Boolean, default: false, select: false },
+    sessionVersion: { type: Number, default: 0, select: false },
     role: {
       type: String,
       enum: ['admin', 'core', 'volunteer', 'participant'],
@@ -42,5 +44,13 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Tokens from before account controls were introduced belong to version zero.
+userSchema.statics.forSession = function ({ id, version = 0 }) {
+  if (!Number.isSafeInteger(version) || version < 0) return null;
+  return this.findOne({
+    _id: id, suspended: { $ne: true }, sessionVersion: version === 0 ? { $in: [0, null] } : version,
+  }).select('-password');
+};
 
 module.exports = mongoose.model('User', userSchema);

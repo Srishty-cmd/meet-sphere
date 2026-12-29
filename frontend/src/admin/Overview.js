@@ -69,9 +69,8 @@ const filters = {
   events: () => true, upcoming:r => r.status === 'Upcoming', live:r => r.status === 'Live',
   registrations:r => r.registered > 0, attendance:r => r.status === 'Completed', pending:r => r.pending > 0,
 };
-function EventList({ data, users, filter, reset }) {
+function EventList({ data, filter, reset }) {
   const rows = data.rows.filter(filters[filter]);
-  const owners = new Map(users.map(u => [u._id,u.name]));
   const title = filter === 'upcoming' ? 'Upcoming events' : metrics.find(m => m[0] === filter)[1];
   return <section className="ms-panel" id="ms-events">
     <div className="ms-between"><h2>{title}</h2>
@@ -83,13 +82,13 @@ function EventList({ data, users, filter, reset }) {
         <tbody>{(filter === 'upcoming' ? rows.slice(0,5) : rows).map(r => <tr key={r.id}>
           <td><Link to={'/dashboard?view=events&event='+r.id}>{r.title}</Link>
             <small>{new Date(r.date).toLocaleString(undefined,{ dateStyle:'medium',timeStyle:'short' })}</small></td>
-          <td>{owners.get(r.owner) || 'Unavailable'}</td><td>{r.registered}</td>
+          <td>{r.owner || 'Unavailable'}</td><td>{r.registered}</td>
           <td>{filter === 'attendance' ? r.checkedIn : filter === 'pending' ? r.pending : <span className={'ms-status '+r.status}>{r.status}</span>}</td>
         </tr>)}</tbody></table></div>}
   </section>;
 }
 
-export default function Overview({ version, users }) {
+export default function Overview({ version }) {
   const [days, change] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
@@ -130,7 +129,7 @@ export default function Overview({ version, users }) {
       })}</div>
       <div className="ms-grid">
         <Trend data={data} days={days} change={change}/><Distribution data={data}/>
-        <EventList data={data} users={users} filter={filter} reset={() => select('upcoming')}/>
+        <EventList data={data} filter={filter} reset={() => select('upcoming')}/>
         <section className="ms-panel"><div className="ms-between"><h2>Recent activity</h2>
           <Link aria-label="View activity log" to="/dashboard?view=activity"><ChevronRight size={18}/></Link></div>
           {!data.recent.length && <p>No recent activity.</p>}

@@ -1,5 +1,6 @@
+import UserDirectory from './UserDirectory';
 import Overview from './Overview';
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bell, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
   LogOut, Menu, MessageSquare, Moon, Orbit, PanelLeft, Search, Sun, UserRound, Users, X } from 'lucide-react';
@@ -30,10 +31,11 @@ function useRows(path, version) {
     if (!path) return;
     const controller = new AbortController();
     axios.get(API_BASE + '/api/' + path, { headers: authHeaders(), signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) set({ rows: data }); })
-      .catch(() => { if (!controller.signal.aborted) set({ rows: [], error: true }); });
+      .then(({ data }) => { if (!controller.signal.aborted) set({ rows: Array.isArray(data) ? data : data.rows, path }); })
+      .catch(() => { if (!controller.signal.aborted) set({ rows: [], error: true, path }); });
     return () => controller.abort();
   }, [path, version, retry]);
+  if (path && path !== state.path) return { rows: [], loading: true };
   return { ...state, refresh: () => refresh(v => v + 1) };
 }
 
@@ -61,7 +63,7 @@ function Notifications({ data }) {
   </section>;
 }
 
-function SearchBox({ open, show, users, events, close }) {
+function SearchBox({ open, show, version, events, close }) {
   const [query, set] = useState('');
   const input = useRef(null);
   useEffect(() => {
@@ -75,7 +77,13 @@ function SearchBox({ open, show, users, events, close }) {
     return () => document.removeEventListener('keydown', focus);
   }, []);
   const q = query.trim().toLowerCase();
-  const people = users.rows.filter(u => (u.name + ' ' + u.email).toLowerCase().includes(q)).slice(0,5);
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const delay = setTimeout(() => setTerm(q), 200);
+    return () => clearTimeout(delay);
+  }, [q]);
+  const users = useRows(open && term ? 'admin/users?size=5&q=' + encodeURIComponent(term) : '', version);
+  const people = q === term ? users.rows : [];
   const matches = events.filter(e => e.title.toLowerCase().includes(q)).slice(0,5);
   return <div className="ms-search">
     <Search size={18}/><input ref={input} aria-label="Search users and events" placeholder="Search users or events"
@@ -84,7 +92,7 @@ function SearchBox({ open, show, users, events, close }) {
     {open && q && <section className="ms-pop" onClick={e => { if (e.target.closest('a')) { set(''); close(); } }}>
       {people.map(u => <Link key={u._id} to={userUrl(u._id)}><UserRound/>{u.name} · {u.email}</Link>)}
       {matches.map(e => <Link key={e._id} to={eventUrl(e._id)}><CalendarDays/>{e.title}</Link>)}
-      {users.error ? <p role="alert">User search unavailable</p> : users.loading ? <p>Searching…</p> :
+      {users.error ? <p role="alert">User search unavailable</p> : users.loading || q !== term ? <p>Searching…</p> :
         !people.length && !matches.length && <p>No matching users or events.</p>}
     </section>}
   </div>;
@@ -100,7 +108,6 @@ export default function AdminShell({ user, events, version, dark, toggleTheme, l
   const [mobile, expand] = useState(false);
   const [pop, setPop] = useState('');
   const header = useRef(null);
-  const users = useRows('admin/users', version);
   const inbox = useRows('events/inbox', version);
   const activity = useRows(section === 'activity' ? 'events/activity' : '', version);
   useEffect(() => { expand(false); setPop(''); }, [location]);
@@ -129,7 +136,7 @@ export default function AdminShell({ user, events, version, dark, toggleTheme, l
       <header ref={header}>
         <button className="ms-desktop" aria-label="Toggle sidebar" onClick={() => collapse(!compact)}><PanelLeft/></button>
         <button className="ms-mobile" aria-label="Open menu" onClick={() => expand(true)}><Menu/></button>
-        <SearchBox open={pop === 'search'} show={() => setPop('search')} close={() => setPop('')} users={users} events={events}/>
+        <SearchBox open={pop === 'search'} show={() => setPop('search')} close={() => setPop('')} version={version} events={events}/>
         <button aria-label={dark ? 'Light mode' : 'Dark mode'} onClick={() => { setPop(''); toggleTheme(); }}>{dark ? <Sun/> : <Moon/>}</button>
         <button className="ms-bell" aria-label={'Notifications, ' + unread + ' unread'} aria-expanded={pop === 'alerts'} onClick={() => toggle('alerts')}>
           <Bell/>{unread > 0 && <b>{unread}</b>}</button>
@@ -143,14 +150,12 @@ export default function AdminShell({ user, events, version, dark, toggleTheme, l
         {path !== '/dashboard' || section === 'events' ? <>
           {params.get('event') && <Link to="/dashboard?view=events">← All events</Link>}
           {children}
-        </> : section === 'users' ? <>
-          <h1>Users</h1>{selected && <Link to="/dashboard?view=users">← All users</Link>}
-          <section className="ms-panel"><Rows data={users}>{users.rows.filter(u => !selected || u._id === selected).map(u =>
-            <article key={u._id}><strong>{u.name}</strong><p>{u.email} · {u.role}</p></article>)}</Rows></section>
-        </> : section === 'activity' ? <>
+        </> : section === 'users' ?
+          <UserDirectory selected={selected} user={user} version={version}/>
+        : section === 'activity' ? <>
           <h1>Activity log</h1><section className="ms-panel"><Rows data={activity}>{activity.rows.map(r =>
             <article key={r._id}><strong>{r.title}</strong><p>{r.actor} · {r.action} · {new Date(r.createdAt).toLocaleString()}</p></article>)}</Rows></section>
-        </> : <Overview users={users.rows} version={version}/> }
+        </> : <Overview version={version}/> }
       </main>
     </div>
   </div>;

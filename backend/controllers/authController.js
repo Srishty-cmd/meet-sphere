@@ -5,8 +5,8 @@ const { SELF_ASSIGNABLE_ROLES } = require('../utils/roles');
 const { JWT_SECRET } = require('../config/env');
 const { boundedText, validEmail } = require('../utils/input');
 
-const generateToken = (userId) =>
-  jwt.sign({ id: String(userId) }, JWT_SECRET, {
+const generateToken = (user) =>
+  jwt.sign({ id: user.id, version: user.sessionVersion ?? 0 }, JWT_SECRET, {
     expiresIn: '7d',
   });
 
@@ -66,7 +66,7 @@ const loginUser = async (req, res) => {
       return res.status(400).json({ message: 'Please provide email and password' });
     }
 
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
+    const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+suspended +sessionVersion');
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -100,7 +100,8 @@ const loginUser = async (req, res) => {
         return res.status(401).json({ message: 'Invalid credentials' });
       }
 
-    const token = generateToken(user._id);
+    if (user.suspended) return res.status(403).json({ message: 'Account suspended. Contact an administrator.' });
+    const token = generateToken(user);
 
     return res.status(200).json({
       token,

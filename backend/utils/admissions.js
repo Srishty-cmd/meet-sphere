@@ -11,7 +11,7 @@ async function withSchedule(userId, run) {
     const expiry = new Date(Date.now() + 30000);
     const user = await User.findOneAndUpdate({ _id: userId, $or: [
       { scheduleLease: null }, { scheduleLease: { $lte: new Date() } },
-    ] }, { $set: { scheduleLease: expiry } }, { returnDocument: 'after' }).select('role +participantEvent');
+    ] }, { $set: { scheduleLease: expiry } }, { returnDocument: 'after' }).select('role +participantEvent +suspended');
     if (!user) {
       if (!await User.exists({ _id: userId })) return false;
       await pause(25 + Math.random() * 50);
@@ -25,7 +25,7 @@ async function withSchedule(userId, run) {
 
 async function claim(event, userId, promoting = false) {
   return withSchedule(userId, async user => {
-    if (user.role !== 'participant') return false;
+    if (user.suspended || user.role !== 'participant') return false;
     const current = await Event.findById(event._id);
     if (!current || endOf(current) <= new Date()) return false;
     if (promoting && !current.waitlist[0]?.equals(userId)) return 'changed';

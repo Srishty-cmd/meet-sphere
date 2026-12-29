@@ -1,4 +1,7 @@
 .groups-page {
+  --group-ink: #0f172a;
+  --group-muted: #475569;
+  --group-field: #fff;
   padding: 20px;
   max-width: 1200px;
   margin: 0 auto;
@@ -9,6 +12,31 @@
 }
 
 .groups-header { margin-bottom: 24px; text-align: center; }
+
+.dark-mode .groups-page {
+  --group-ink: #f8fafc;
+  --group-muted: #cbd5e1;
+  --group-field: #0f172a;
+}
+
+.groups-page .glass-card,
+.groups-page.chat-layout,
+.groups-page .glass-card h3 {
+  color: var(--group-ink);
+}
+
+.groups-page .create-group-form input,
+.groups-page .chat-input-area textarea {
+  background: var(--group-field);
+  color: var(--group-ink);
+  caret-color: currentColor;
+}
+
+.create-group-form input::placeholder,
+.chat-input-area textarea::placeholder {
+  color: var(--group-muted);
+  opacity: 1;
+}
 
 .create-group-form {
   display: flex;
@@ -30,19 +58,11 @@
   padding: 12px 16px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.4);
-  backdrop-filter: blur(10px);
-  color: inherit;
-}
-
-.dark-mode .create-group-form input {
-  background: rgba(15, 23, 42, 0.5);
-  border-color: rgba(255, 255, 255, 0.1);
 }
 
 .create-group-form button {
   padding: 12px 24px;
-  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+  background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%);
   color: white;
   border: none;
   border-radius: 12px;
@@ -52,7 +72,8 @@
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
-.create-group-form button:hover {
+.create-group-form button:disabled { cursor: wait; opacity: 0.75; }
+.create-group-form button:hover:not(:disabled) {
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(99, 102, 241, 0.4);
 }
@@ -64,6 +85,7 @@
 }
 
 .group-card {
+  overflow-wrap: anywhere;
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -76,8 +98,7 @@
 }
 
 .group-card h3 { margin: 0 0 8px; font-size: 1.25rem; font-weight: 700; }
-.group-card p { flex: 1; color: #475569; font-size: 0.95rem; line-height: 1.5; margin: 0 0 16px; }
-.dark-mode .group-card p { color: #94a3b8; }
+.group-card p { flex: 1; color: var(--group-muted); font-size: 0.95rem; line-height: 1.5; margin: 0 0 16px; }
 
 .group-card-actions {
   display: flex;
@@ -217,9 +238,6 @@
   padding: 14px 20px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 24px;
-  background: rgba(255, 255, 255, 0.5);
-  backdrop-filter: blur(10px);
-  color: inherit;
   font-family: inherit;
   resize: none;
   min-height: 52px;
@@ -227,11 +245,6 @@
   overflow-y: auto;
   box-sizing: border-box;
   line-height: 1.5;
-}
-
-.dark-mode .chat-input-area textarea {
-  background: rgba(15, 23, 42, 0.5);
-  border-color: rgba(255, 255, 255, 0.1);
 }
 
 .chat-input-area textarea:focus {

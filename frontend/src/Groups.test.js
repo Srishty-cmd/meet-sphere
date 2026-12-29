@@ -8,6 +8,33 @@ jest.mock('axios');
 jest.mock('socket.io-client');
 jest.mock('@jitsi/react-sdk', () => ({ JitsiMeeting: () => null }));
 
+test('a core member can type, correct a blank name and create a group', async () => {
+  const user = userEvent.setup();
+  const member = { id: 'owner', role: 'core' };
+  const details = { name: 'Planning team', description: 'Discuss logistics' };
+  axios.get.mockResolvedValueOnce({ data: [] });
+  axios.post.mockResolvedValueOnce({ data: { ...details, _id: 'team', members: [member.id] } });
+  render(<Groups apiBase="" getToken={() => 'session'} getErrorMessage={e => e.message} currentUser={member} />);
+  const name = screen.getByLabelText('Group Name');
+  const description = screen.getByLabelText('Brief Description');
+  const create = screen.getByRole('button', { name: 'Create' });
+  await user.type(name, '  ');
+  await user.click(create);
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a group name');
+  expect(axios.post).not.toHaveBeenCalled();
+  await user.type(name, details.name);
+  await user.type(description, details.description);
+  await user.click(create);
+  expect(axios.post).toHaveBeenCalledWith('/api/groups/create', details, {
+    headers: { Authorization: 'Bearer session' },
+  });
+  expect(await screen.findByRole('heading', { name: details.name })).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent(details.name);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(name).toHaveValue('');
+  expect(description).toHaveValue('');
+});
+
 test('recovers missed history and merges overlapping messages and deletions on reconnect', async () => {
   const member = { id: 'member', name: 'Member', role: 'participant' };
   const group = { _id: 'team', name: 'Planning team', members: [member.id] };

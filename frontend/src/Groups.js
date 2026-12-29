@@ -29,6 +29,8 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
   const [showMembers, setShowMembers] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupDesc, setNewGroupDesc] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createdName, setCreatedName] = useState('');
   const [uploading, setUploading] = useState(false);
   const [chatStatus, setChatStatus] = useState('connecting');
   const [sending, setSending] = useState(false);
@@ -202,14 +204,27 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
-    if (!newGroupName.trim()) return;
+    if (creating || loading) return;
+    const name = newGroupName.trim();
+    setCreatedName('');
+    if (!name) {
+      setError('Enter a group name.');
+      return;
+    }
+    setCreating(true);
+    setError(null);
     try {
-      await axios.post(`${apiBase}/api/groups/create`, { name: newGroupName, description: newGroupDesc }, { headers: authHeaders() });
+      const { data } = await axios.post(`${apiBase}/api/groups/create`, {
+        name, description: newGroupDesc.trim(),
+      }, { headers: authHeaders() });
+      setGroups(previous => [data, ...previous.filter(group => group._id !== data._id)]);
+      setCreatedName(data.name);
       setNewGroupName('');
       setNewGroupDesc('');
-      fetchGroups();
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to create group'));
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -518,14 +533,17 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         <p className="page-subtitle">Join groups alongside other volunteers and core members to interact, arrange virtual meetings, and securely transfer files.</p>
       </div>
 
-      {error && <div className="alert-error" style={{ marginBottom: '20px' }}>{error}</div>}
+      {error && <div role="alert" className="alert-error" style={{ marginBottom: '20px' }}>{error}</div>}
 
       {canCreate && (
-        <form className="create-group-form glass-card" onSubmit={handleCreateGroup}>
+        <form className="create-group-form glass-card" onSubmit={handleCreateGroup} onChange={() => setCreatedName('')}>
           <h3>Create New Group</h3>
-          <input type="text" placeholder="Group Name" value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} required />
-          <input type="text" placeholder="Brief Description" value={newGroupDesc} onChange={(e) => setNewGroupDesc(e.target.value)} />
-          <button type="submit">Create</button>
+          <input type="text" aria-label="Group Name" placeholder="Group Name" maxLength={100} disabled={creating}
+            value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} required />
+          <input type="text" aria-label="Brief Description" placeholder="Brief Description" maxLength={2000} disabled={creating}
+            value={newGroupDesc} onChange={(e) => setNewGroupDesc(e.target.value)} />
+          <button type="submit" disabled={creating || loading}>{creating ? 'Creating…' : 'Create'}</button>
+          {createdName && <span role="status">Created “{createdName}”.</span>}
         </form>
       )}
 

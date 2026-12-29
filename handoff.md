@@ -99,6 +99,10 @@ Request validation bounds JSON bodies, auth fields, group creation, event writes
 
 Home and Dashboard reload events on entry, including after event creation. All 16 frontend tests passed, including a mocked creation and redirect. Verified the saved event on the live Core dashboard in Edge. No new live event was created. Other open tabs still need to revisit the dashboard or refresh. Next, consider notifying open dashboards of event changes.
 
+## Core group creation (December 29, 2026)
+
+Chatbox fields now use contrasting text in both themes. Successful submissions show the returned group immediately. All 17 frontend tests passed. Verified typing, creation, reload and an unsent message draft in Edge on port 3002, then removed the temporary group. Other tabs still need to reload the group list.
+
 ## Next work and known gaps
 
 1. Deployment is on hold at the user's request. When requested, use an authorized Render service or preview and verify the intended revision, configuration, Gemini if enabled, and Jitsi. Socket.IO room eviction does not enforce membership at the meeting provider.

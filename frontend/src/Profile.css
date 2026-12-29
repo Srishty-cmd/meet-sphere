@@ -74,3 +74,10 @@
   color: #6ee7b7;
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
+
+.award-list { margin-top: 24px; text-align: left; color: #e2e8f0; overflow-wrap: anywhere; }
+.award-list h3 { color: #fff; font-size: 1.25rem; margin-bottom: 10px; }
+.award-list article { background: #fffcf5; color: #191b40; border-radius: 12px; padding: 16px; margin-top: 10px; }
+.award-list h4 { font-size: 1.12rem; margin: 8px 0; color: #191b40; }
+.award-list button { border: 0; background: #5032ad; color: white; padding: 9px 14px; border-radius: 8px; cursor: pointer; }
+.award-list a { margin-left: 16px; color: #5032ad; text-decoration: underline; }

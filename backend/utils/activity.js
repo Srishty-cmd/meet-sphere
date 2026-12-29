@@ -26,6 +26,21 @@ async function record(event, user, action, ids, reminder) {
 async function remind() {
   const Event = require('../models/Event');
   const now = new Date();
+  const User = require('../models/User');
+  const upcoming = await Event.find({ date: { $gt: now, $lte: new Date(now.getTime() + 86400000) } })
+    .select('title date participants');
+  for (const event of upcoming) {
+    const people = await User.find({ role: 'participant', $or: [
+      { _id: { $in: event.participants } }, { participantEvent: event._id }, { bookmarks: event._id },
+    ] }).select('_id');
+    const key = id => [event.id, event.date.getTime(), id].join(':');
+    const sent = new Set(await Activity.distinct('reminder', { event: event._id, reminder: { $exists: true } }));
+    for (const person of people) {
+      if (!sent.has(key(person.id))) {
+        await record(event, null, 'Starts within 24 hours. Check your dashboard for registration details.', [person._id], key(person.id));
+      }
+    }
+  }
   const items = await Event.find({ 'work.assignments.due': { $lt: now } }).select('title createdBy +work +teamRequests');
   for (const item of items) {
     for (const task of item.work.assignments) {

@@ -28,6 +28,9 @@ const userSchema = new mongoose.Schema(
       type: [{ message: { type: String, maxlength: 300 }, createdAt: { type: Date, default: Date.now } }],
       select: false,
     },
+    scheduleLease: { type: Date, select: false },
+    bookmarks: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Event' }], select: false },
+    // Retain the original single registration for existing accounts.
     participantEvent: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Event',

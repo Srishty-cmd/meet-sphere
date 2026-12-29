@@ -124,7 +124,21 @@ Volunteer review and task APIs implemented. Work board uses a version check on e
 
 Added ownership offer, acceptance, cancellation and admin recovery endpoints, activity storage, overdue reminders and inbox routes. 22 backend tests and 17 frontend tests pass. Production build compiles. The Core permissions and volunteer flow passed in Edge, from application to team channel access and verified hours. Browser ownership acceptance and notification history passed. Implemented independent canCoordinate permission to keep application contact information separate from ordinary editing access. Final production build passed. All 22 backend tests, 17 frontend tests and 7 browser tests passed, including permission separation, reminder deduplication, ownership acceptance and notification history. Verified JSON download from Admin on port 3001. The extra Edge session closed early after the download. Separate reruns verified the work board on 3002, application form on 3003 and participant dashboard on 3004. No development event was changed by these checks.
 
+## Phase 9
+
+Certificate eligibility is evaluated on Profile after event end. Verified the rendered PDF layout and embedded URL. Initial variable WOFF2 font subsetting failed, so the generator uses static Poppins fonts. 23 backend tests passed, including private download, repeat issuance, verification and all certificate types.
+
+## Phase 10
+
+Added post-event feedback with hidden names by default, rating distribution, optional Gemini analysis and a local rating summary. 24 backend tests passed, including duplicate prevention and anonymous reports.
+
+## Phase 11
+
+Implemented multiple registrations with per-account schedule leases, atomic event roster and seat updates, legacy participantEvent compatibility, duration-aware calendar exports, and waitlist conflict checks. Added My calendar, Saved, History, and inbox reminders within 24 hours of start. New events default to 120 minutes. Legacy midnight UTC events default to all day. Production build, 25 backend tests, 17 frontend tests and all 8 Edge browser tests passed. The participant browser test covers two adjacent bookings, saved events after reload, check-in history, anonymous feedback, PDF bytes and verification. The native Edge download produced a valid PDF but caused TargetClosedError at teardown. The regression test now inspects the generated download link and blob before the native handler opens.
+
 ## Next work and known gaps
+
+- Phase 12 is role-specific dashboard work. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

@@ -30,7 +30,29 @@ router.get('/team-overview', protect, team.overview);
 router.post('/:id/requests', protect, team.requestAccess);
 router.patch('/:id/requests/:requestId/:action', protect, team.transition);
 
+const awards = require('../controllers/certificateController');
+router.get('/certificates', protect, awards.list);
+router.get('/certificates/:code/pdf', protect, awards.download);
+router.get('/certificates/:code/verify', awards.verify);
+
 router.get('/', getEvents);
+const User = require('../models/User');
+const Event = require('../models/Event');
+
+async function bookmarks(req, res) {
+  if (req.user.role !== 'participant') return res.status(403).json({ message: 'Participants only' });
+  const id = req.params.id;
+  if (id && req.method === 'PUT' && !await Event.exists({ _id: id })) {
+    return res.status(404).json({ message: 'Event not found' });
+  }
+  const account = await (id
+    ? User.findByIdAndUpdate(req.user._id, { [req.method === 'PUT' ? '$addToSet' : '$pull']: { bookmarks: id } }, { returnDocument: 'after' })
+    : User.findById(req.user._id)).select('bookmarks');
+  res.json(account.bookmarks || []);
+}
+router.get('/bookmarks', protect, bookmarks);
+router.put('/:id/bookmark', protect, bookmarks);
+router.delete('/:id/bookmark', protect, bookmarks);
 router.get('/my-events', protect, getMyEvents);
 router.get('/joined-events', protect, getJoinedEvents);
 const work = require('../controllers/workController');
@@ -50,6 +72,10 @@ router.get('/activity', protect, require('../middleware/authMiddleware').adminOn
   const rows = await Activity.find().select('event title actor action createdAt').sort({ createdAt: -1 });
   res.json(rows);
 });
+const feedback = require('../controllers/feedbackController');
+router.get('/:id/feedback', protect, feedback.access, feedback.results);
+router.post('/:id/feedback', protect, feedback.access, feedback.submit);
+router.get('/:id/feedback/sentiment', protect, feedback.access, aiLimit, feedback.sentiment);
 router.get('/:id/work', protect, work.context, work.board);
 router.post('/:id/work/advice', protect, aiLimit, work.context, work.advice);
 router.post('/:id/work/:action', protect, work.context, work.save);

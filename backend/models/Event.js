@@ -11,6 +11,7 @@ const eventSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    durationMinutes: { type: Number, min: 1, max: 10080 },
     date: {
       type: Date,
       required: true,

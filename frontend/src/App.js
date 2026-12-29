@@ -1,3 +1,5 @@
+import { useAgenda, AgendaTabs, ended } from './ParticipantAgenda';
+import EventFeedback from './EventFeedback';
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
@@ -33,7 +35,7 @@ const PATH_TO_PAGE = {
 function toDateInputValue(val) {
   if (!val) return "";
   const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+  return Number.isNaN(d.getTime()) ? "" : new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
 function formatEventDate(val) {
@@ -41,7 +43,7 @@ function formatEventDate(val) {
   const d = new Date(val);
   return Number.isNaN(d.getTime())
     ? String(val)
-    : d.toLocaleDateString(undefined, { dateStyle: "medium" });
+    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function normalizePathname(pathname) {
@@ -120,6 +122,7 @@ function App() {
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [eventsError, setEventsError] = useState("");
 
+  const [attended, setAttended] = useState([]);
   const [joinedEventIds, setJoinedEventIds] = useState([]);
   const [waitlistedEventIds, setWaitlistedEventIds] = useState([]);
   const [waitlistPositions, setWaitlistPositions] = useState({});
@@ -172,6 +175,7 @@ function App() {
 
   const [currentUser, setCurrentUser] = useState(getStoredUser);
 
+  const agenda = useAgenda(currentUser, currentPage);
   const teams = useEventTeams(currentUser, currentPage, setEvents);
   useEffect(() => {
     if (currentPage === "create") teams.setTab("My Events");
@@ -264,6 +268,7 @@ function App() {
   // ✅ Fetch joined events to persist state
   useEffect(() => {
     if (!currentUser) {
+      setAttended([]);
       setJoinedEventIds([]);
       setWaitlistedEventIds([]);
       setWaitlistPositions({});
@@ -282,6 +287,7 @@ function App() {
       })
       .then((res) => {
         if (request.signal.aborted) return;
+        setAttended(res.data.filter(e => e.checkedIn).map(e => e._id));
         setJoinedEventIds(res.data.filter(e => !e.waitlisted).map(e => e._id || e.id));
         setWaitlistedEventIds(res.data.filter(e => e.waitlisted).map(e => e._id || e.id));
         setWaitlistPositions(Object.fromEntries(res.data.filter(e => e.waitlisted).map(e => [e._id || e.id, e.waitlistPosition])));
@@ -291,7 +297,7 @@ function App() {
         if (!request.signal.aborted) setRegistrationStatus('error');
       });
     return () => request.abort();
-  }, [currentUser]);
+  }, [currentUser, currentPage, teams.version]);
 
   // One-time messages such as a waitlist promotion.
   useEffect(() => {
@@ -579,7 +585,9 @@ function App() {
     const core = currentUser?.role === 'core';
     const volunteer = currentUser?.role === "volunteer";
     const sections = (volunteer || core) && sectionsFor(events, currentUser, teams.data);
-    const visibleEvents = sections ? sections[teams.tab] : events;
+    const participant = currentUser?.role === 'participant';
+    const schedule = participant && agenda.sections(events, joinedEventIds, waitlistedEventIds);
+    const visibleEvents = sections ? sections[teams.tab] : participant ? schedule[agenda.tab] : events;
 
     const loadRoster = async (id) => {
       setDashboardRoster(null);
@@ -662,6 +670,7 @@ function App() {
         title: ev.title,
         description: ev.description || "",
         date: toDateInputValue(ev.date),
+        durationMinutes: ev.durationMinutes ?? ((Date.parse(ev.endsAt) - Date.parse(ev.date)) / 60000 || 120),
         location: ev.location || "",
         category: ev.category || "",
         capacity: ev.capacity ?? "",
@@ -684,6 +693,9 @@ function App() {
         const original = events.find(event => event._id === _id);
         // A title edit must not reset the existing event time to midnight.
         if (original && body.date === toDateInputValue(original.date)) delete body.date;
+        else body.date = new Date(body.date).toISOString();
+        body.durationMinutes = Number(body.durationMinutes);
+        if (original && body.durationMinutes === (original.durationMinutes ?? (Date.parse(original.endsAt) - Date.parse(original.date)) / 60000)) delete body.durationMinutes;
         if (original && String(body.capacity) === String(original.capacity ?? '')) delete body.capacity;
         await axios.put(`${API_BASE}/api/events/${_id}`, body, {
           headers: authHeaders(auth),
@@ -730,7 +742,7 @@ function App() {
     return (
       <section className="page-section">
         <h2 className="page-title">Dashboard</h2>
-        <div className="dashboard-next-step">
+        {!participant && <div className="dashboard-next-step">
           <p>
             Plan your event with the AI assistant — timelines, requirements, and
             saved prep in one place.
@@ -742,12 +754,13 @@ function App() {
           >
             Go to Event Prep
           </button>
-        </div>
+        </div>}
         <p className="page-subtitle">
           {core ? "Manage requests on your events or explore other teams to offer your help."
             : "Choose View details to see the full description and schedule."}
         </p>
         {currentUser && <Inbox key={currentUserId} user={currentUser} version={teams.version} />}
+        {participant && <AgendaTabs agenda={agenda} sections={schedule} />}
         {sections && <TeamTabs sections={sections} teams={teams} />}
         {teams.error && <p role="alert" className="alert-error">{teams.error} <button onClick={teams.refresh}>Retry</button></p>}
         {notices.map((notice) => (
@@ -775,6 +788,8 @@ function App() {
           </div>
         ) : core && !teams.data && !teams.error && ['My Requests', 'My Collaborations'].includes(teams.tab) ? (
           <p role="status">Loading your teams...</p>
+        ) : participant && !visibleEvents.length ? (
+          <p className="empty-text">{{'My calendar': 'Join an event to see your schedule here.', Saved: 'Save an event to find it here.', History: 'Completed registrations will appear here.'}[agenda.tab] || 'No events yet.'}</p>
         ) : sections && !visibleEvents.length ? (
           <p className="empty-text">{({
             'My Applications': 'No applications yet. Explore events to apply.',
@@ -816,7 +831,7 @@ function App() {
                     </span>
                   </div>
                   <p>
-                    <span>Date:</span> {formatEventDate(ev.date)}
+                    <span>Date:</span> {formatEventDate(ev.date)}{ev.endsAt && " to " + formatEventDate(ev.endsAt)}
                   </p>
                   <p>
                     <span>Location:</span> {ev.location}
@@ -829,11 +844,19 @@ function App() {
                     <p><span>Your place:</span> #{waitlistPositions[id]} on the waitlist</p>
                   )}
                   {(isStaff(currentUser) || volunteer) && <TeamPanel user={currentUser} event={ev} info={team} manage={canManage} refresh={teams.refresh} />}
+                  {Date.parse(ev.endsAt) <= Date.now() && (canManage || (currentUser?.role === 'participant' && attended.includes(id))) &&
+                    <EventFeedback key={currentUserId} id={id} manage={canManage} />}
                   {delegated && <button className="btn-dashboard btn-dashboard-edit" type="button"
                     onClick={() => editing ? setDashboardEdit(null) : startEdit(ev)}>
                     {editing ? "Cancel edit" : "Edit"}
                   </button>}
-                  {!volunteer && !core && String(ev.createdBy) !== currentUserId && <button
+                  {participant && <>
+                    {joined && <p>{attended.includes(id) ? 'Checked in' : ended(ev) ? 'Not checked in' : 'Registered'}</p>}
+                    {(!ended(ev) || agenda.saved?.includes(id)) &&
+                      <button type="button" className="btn-dashboard btn-dashboard-edit" disabled={!agenda.saved || agenda.busy}
+                        onClick={() => agenda.toggle(id)}>{agenda.saved?.includes(id) ? 'Remove from saved' : 'Save event'}</button>}
+                  </>}
+                  {!ended(ev) && !volunteer && !core && String(ev.createdBy) !== currentUserId && <button
                     type="button"
                     className="btn-dashboard btn-dashboard-view"
                     onClick={() => updateRegistration(id, joined || waitlisted)}
@@ -841,10 +864,10 @@ function App() {
                   >
                     {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : waitlisted ? 'Leave waitlist' : full ? 'Join waitlist' : 'Join event'}
                   </button>}
-                  {(joined || waitlisted) && (
+                  {!ended(ev) && (joined || waitlisted) && (
                     <a className="calendar-link" href={`${API_BASE}/api/events/${id}/calendar.ics`} download>Add to calendar</a>
                   )}
-                  {joined && ev.participantCount != null && currentUser?.role === 'participant' && (
+                  {!ended(ev) && joined && ev.participantCount != null && currentUser?.role === 'participant' && (
                     <TicketButton apiBase={API_BASE} eventId={id} getToken={getStoredToken} getErrorMessage={getErrorMessage} />
                   )}
                   {canManage && (
@@ -1026,7 +1049,7 @@ function App() {
                       <label htmlFor={`dash-date-${id}`}>Date</label>
                       <input
                         id={`dash-date-${id}`}
-                        type="date"
+                        type="datetime-local"
                         value={dashboardEdit.date}
                         onChange={(e) =>
                           setDashboardEdit({
@@ -1036,6 +1059,10 @@ function App() {
                         }
                         required
                       />
+                      <label htmlFor={`dash-duration-${id}`}>Duration (minutes)</label>
+                      <input id={`dash-duration-${id}`} type="number" min="1" max="10080" required
+                        value={dashboardEdit.durationMinutes}
+                        onChange={e => setDashboardEdit({ ...dashboardEdit, durationMinutes: e.target.value })} />
                       <label htmlFor={`dash-loc-${id}`}>Location</label>
                       <input
                         id={`dash-loc-${id}`}

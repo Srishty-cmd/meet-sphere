@@ -1,3 +1,4 @@
+import Certificates from './Certificates';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import './Profile.css';
@@ -59,6 +60,7 @@ function Profile({ currentUser }) {
           {roleDisplayName}
         </div>
 
+        <Certificates />
         <div style={{ marginTop: '20px' }}>
           <button 
             className="btn-secondary" 

@@ -236,11 +236,11 @@ test('both AI endpoints validate requests and share a per-user quota', async () 
   assert.equal((await request(`/api/events/${event.id}`, { user: owner, method: 'PUT', body: { date: 'invalid' } })).status, 400);
 });
 
-test('a participant can hold one registration across concurrent requests, retry it and leave', async () => {
+test('a participant can hold only one overlapping registration across concurrent requests, retry it and leave', async () => {
   const participant = await User.create({ name: 'Registrant', email: 'registrant@example.test', password: 'unused', role: 'participant' });
   const other = await Event.create({
     title: 'Career fair', description: 'A test event', category: 'Careers', location: 'Campus',
-    date: new Date('2030-05-03'), createdBy: owner._id,
+    date: new Date('2030-05-01T01:00:00Z'), createdBy: owner._id,
   });
   const join = (id, method = 'POST') => request(`/api/events/join/${id}`, { user: participant, method });
   const results = await Promise.all([join(event.id), join(other.id)]);
@@ -380,8 +380,7 @@ test('capacity limits seats under concurrent joins and promotes the waitlist in 
   const afterLeave = await Event.findById(workshop._id);
   assert.equal(afterLeave.seatsTaken, 2);
   assert.equal(afterLeave.waitlist.length, 1);
-  const promoted = await User.findById(order[0]).select('+participantEvent');
-  assert.equal(String(promoted.participantEvent), workshop._id);
+  assert.ok(afterLeave.participants.some(id => id.equals(order[0])));
 
   // Organizer removal promotes the next person, and raising capacity fills the rest.
   assert.equal((await request(`/api/events/${workshop._id}/participants/${seated[1].id}`, { user: owner, method: 'DELETE' })).status, 200);
@@ -706,8 +705,8 @@ test('organizers see fill, waitlist and arrival analytics and nobody else can', 
   const before = await (await analytics(planner)).json();
   assert.deepEqual([before.registered, before.capacity, before.fillRate, before.waitlistCount, before.checkedIn, before.checkInRate, before.arrivalsByHour.length], [2, 2, 100, 1, 0, 0, 0]);
 
-  const seated = (await Promise.all(people.map(async person => ({ person, held: await User.findById(person.id).select('+participantEvent') }))))
-    .filter(({ held }) => String(held.participantEvent) === made._id).map(({ person }) => person);
+  const roster = await Event.findById(made._id);
+  const seated = people.filter(person => roster.participants.some(id => id.equals(person._id)));
   const { token: ticket } = await (await request(`/api/events/${made._id}/ticket`, { user: seated[0] })).json();
   await request(`/api/events/${made._id}/check-in`, { user: planner, method: 'POST', body: { token: ticket } });
   const after = await (await analytics(planner)).json();
@@ -889,4 +888,85 @@ test('approved volunteers do assigned work, reviewers verify hours, ownership re
   assert.equal(publicEvent.teamRequests, undefined);
   assert.equal((await decide('remove', admin)).status, 200);
   assert.equal((await request(path + '/work', { user: volunteer })).status, 403);
+});
+
+test('certificates require completed events and verified contributions, with private PDF and public verification', async () => {
+  const volunteer = await User.create({ name: 'Audio helper', role: 'volunteer', email: 'audio@example.test', password: 'fixture' });
+  const item = await Event.create({ title: 'Art & Science', date: new Date('2020-02-02'), createdBy: owner._id,
+    category: 'Test', description: 'Certificate test', location: 'Lab', checkIns: [{ user: attendee._id }],
+    work: { assignments: [{ state: 'Completed', assignee: volunteer._id, hours: 2 }] } });
+  const base = '/api/events/certificates';
+  const list = async user => (await (await request(base, { user })).json()).filter(r => r.title === item.title);
+  assert.equal((await list(otherOrganizer)).length, 0);
+  assert.equal((await list(volunteer))[0].kind, 'Appreciation');
+  assert.equal((await list(owner))[0].kind, 'Organization');
+  const [award] = await list(attendee);
+  assert.equal(award.kind, 'Participation');
+  assert.equal((await list(attendee))[0].code, award.code);
+  const path = base + '/' + award.code;
+  assert.equal((await request(path + '/pdf', { user: owner })).status, 404);
+  const pdf = await request(path + '/pdf', { user: attendee });
+  assert.equal(pdf.status, 200);
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+  const page = await (await request(path + '/verify')).text();
+  assert.ok(page.includes('Art &amp; Science'));
+  assert.ok(!page.includes(attendee.email));
+  assert.equal((await request(base + '/invalid/verify')).status, 404);
+});
+
+test('only checked-in attendees can rate completed events and anonymous feedback omits identity', async () => {
+  const item = await Event.create({ title: 'Robotics', date: new Date('2021-02-02'), createdBy: owner._id,
+    category: 'Test', description: 'Workshop', location: 'Lab', checkIns: [{ user: attendee._id }] });
+  const path = '/api/events/' + item.id + '/feedback';
+  const send = (user, rating) => request(path, { user, method: 'POST', body: { rating, comment: 'Good workshop' } });
+  assert.equal((await send(otherOrganizer, 5)).status, 403);
+  assert.equal((await send(attendee, 6)).status, 400);
+  assert.deepEqual((await Promise.all([send(attendee, 4), send(attendee, 4)])).map(r => r.status).sort(), [201,409]);
+  const stats = await (await request(path, { user: owner })).json();
+  assert.equal(stats.average, 4);
+  assert.deepEqual(stats.distribution, [0,0,0,1,0]);
+  assert.deepEqual(stats.rows[0], { author: null, rating: 4, comment: 'Good workshop' });
+  assert.equal((await request(path + '/sentiment', { user: admin })).status, 200);
+  assert.deepEqual(await (await request(path, { user: attendee })).json(), { submitted: true });
+  await Event.updateOne({ _id: item.id }, { $set: { date: new Date('2099-02-02') } });
+  assert.equal((await send(attendee, 4)).status, 409);
+});
+
+test('participant agenda supports adjacent events, protects legacy bookings and skips waitlist conflicts', async () => {
+  const [a, b] = await User.create(['a','b'].map(name => ({
+    name, email: 'agenda-' + name + '@example.test', password: 'unused', role: 'participant',
+  })));
+  const start = Date.now() + 3600000;
+  const [first, second, same] = await Event.create([0,60,60].map((min, i) => ({
+    title: 'Agenda ' + i, date: new Date(start + min * 60000), durationMinutes: 60,
+    createdBy: owner._id, description: 'Schedule', location: 'Lab', category: 'Test', capacity: 1,
+  })));
+  const base = '/api/events/';
+  const join = (user, item, method = 'POST') => request(base + 'join/' + item.id, { user, method });
+  await User.updateOne({ _id: a._id }, { participantEvent: first._id });
+  await Event.updateOne({ _id: first._id }, { seatsTaken: 1 });
+  assert.equal((await join(a, second)).status, 200);
+  assert.equal((await join(a, same)).status, 409);
+  const agenda = async () => (await request(base + 'joined-events', { user: a })).json();
+  assert.equal((await agenda()).length, 2);
+  const resize = durationMinutes => request(base + first.id, { user: owner, method: 'PUT', body: { durationMinutes } });
+  assert.equal((await resize(0)).status, 400);
+  assert.equal((await resize(61)).status, 409);
+  assert.equal((await resize(50)).status, 200);
+  await join(b, second);
+  assert.equal((await Event.findById(second.id)).waitlist.length, 1);
+  assert.equal((await join(b, same)).status, 200);
+  await join(a, second, 'DELETE');
+  assert.deepEqual((await agenda()).map(e => e._id), [first.id]);
+  const freed = await Event.findById(second.id);
+  assert.equal(freed.waitlist.length + freed.participants.length + freed.seatsTaken, 0);
+  const save = method => request(base + same.id + '/bookmark', { user: a, method });
+  assert.deepEqual(await (await save('PUT')).json(), [same.id]);
+  assert.deepEqual(await (await request(base + 'bookmarks', { user: a })).json(), [same.id]);
+  assert.equal((await request(base + 'bookmarks', { user: owner })).status, 403);
+  const { remind, Activity } = require('../utils/activity');
+  await remind();
+  await remind();
+  assert.equal(await Activity.countDocuments({ event: same._id, recipients: a._id }), 1);
+  assert.deepEqual(await (await save('DELETE')).json(), []);
 });

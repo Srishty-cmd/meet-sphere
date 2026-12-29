@@ -9,6 +9,8 @@ const { issueTicket, readTicket } = require('../utils/tickets');
 const { buildIcs, fileName } = require('../utils/calendar');
 const { emitToEventStaff, publishEvent } = require('../utils/socketHub');
 
+const { endOf } = require('../utils/eventTime');
+const { scheduleConflict } = require('../utils/admissions');
 const eventFields = {
   title: (value) => boundedText(value, 150),
   description: (value) => boundedText(value, 5000),
@@ -29,8 +31,13 @@ function parseCapacity(body) {
 
 function validateEvent(body, partial = false) {
   const fields = Object.keys(eventFields).filter((key) => !partial || Object.hasOwn(body, key));
-  if (!fields.length || fields.some((key) => !eventFields[key](body[key]))) return null;
-  return Object.fromEntries(fields.map((key) => [key, body[key].trim()]));
+  if ((!fields.length && !Object.hasOwn(body, 'durationMinutes')) || fields.some((key) => !eventFields[key](body[key]))) return null;
+  const result = Object.fromEntries(fields.map((key) => [key, body[key].trim()]));
+  if (Object.hasOwn(body, 'durationMinutes')) {
+    if (!Number.isInteger(body.durationMinutes) || body.durationMinutes < 1 || body.durationMinutes > 10080) return null;
+    result.durationMinutes = body.durationMinutes;
+  }
+  return result;
 }
 
 const getEvents = async (req, res) => {
@@ -98,11 +105,12 @@ const joinEvent = async (req, res) => {
     if (['core', 'volunteer'].includes(req.user.role)) {
       return res.status(403).json({ message: 'Request team access from the event owner instead.' });
     }
+    if (endOf(event) <= new Date()) return res.status(409).json({ message: 'This event has ended.' });
     let outcome = 'registered';
     if (req.user.role === 'participant') {
       outcome = await registrations.registerParticipant(event, req.user._id);
       if (!outcome) {
-        return res.status(409).json({ message: 'You can join one event at a time. Leave your current event before joining another.' });
+        return res.status(409).json({ message: 'This time overlaps another registration or the event changed. Check your calendar.' });
       }
     } else {
       await Event.updateOne({ _id: eventId }, { $addToSet: { participants: req.user._id } });
@@ -113,7 +121,7 @@ const joinEvent = async (req, res) => {
     const [details] = await registrations.publicEvents([updated]);
     if (outcome === 'waitlisted') {
       return res.json({
-        message: 'This event is full. You are on the waitlist and will be registered automatically if a seat opens.',
+        message: 'This event is full. You are on the waitlist and will be registered when a seat opens if your schedule is still free.',
         waitlisted: true,
         waitlistPosition: await registrations.waitlistPosition(updated, req.user._id),
         event: details,
@@ -131,6 +139,8 @@ const leaveEvent = async (req, res) => {
   if (await Event.exists({ _id: eventId, createdBy: req.user._id })) {
     return res.status(409).json({ message: 'The event owner cannot leave the event.' });
   }
+  const existing = await Event.findById(eventId);
+  if (existing && endOf(existing) <= new Date()) return res.status(409).json({ message: 'This event has ended.' });
   await registrations.unregister(eventId, req.user._id);
   await evictEvent(eventId, req.user._id, "announcements");
   const event = await Event.findById(eventId);
@@ -155,6 +165,7 @@ const getJoinedEvents = async (req, res) => {
     const events = await Event.find({ $or: [...membership, { waitlist: req.user._id }] }).sort({ createdAt: -1 });
     const waiting = new Set(events.filter(event => event.waitlist.some(id => id.equals(req.user._id))).map(event => event.id));
     const details = await registrations.publicEvents(events);
+    for (const [i, e] of events.entries()) details[i].checkedIn = e.checkIns.some(c => c.user.equals(req.user._id));
     const places = new Map(events.map(event => [event.id, event.waitlist.findIndex(id => id.equals(req.user._id)) + 1]));
     return res.status(200).json(details.map(event => (waiting.has(String(event._id))
       ? { ...event, waitlisted: true, waitlistPosition: places.get(String(event._id)) } : event)));
@@ -175,7 +186,7 @@ const getRoster = async (req, res) => {
 // Event details are already public, so the calendar file needs no login.
 const getCalendar = async (req, res) => {
   try {
-    const event = await Event.findById(req.params.id).select('title description location date updatedAt');
+    const event = await Event.findById(req.params.id).select('title description location date durationMinutes updatedAt');
     if (!event) return res.status(404).json({ message: 'Event not found' });
     res.set({
       'Content-Type': 'text/calendar; charset=utf-8',
@@ -291,13 +302,17 @@ const updateEvent = async (req, res) => {
     }
     const capacity = parseCapacity(req.body ?? {});
     const textFields = Object.keys(eventFields).some((key) => Object.hasOwn(req.body ?? {}, key));
-    const fields = textFields || !capacity.present ? validateEvent(req.body ?? {}, true) : {};
+    const fields = textFields || Object.hasOwn(req.body ?? {}, 'durationMinutes') || !capacity.present ? validateEvent(req.body ?? {}, true) : {};
     if (!fields) return res.status(400).json({ message: 'Provide valid event fields to update' });
     if (capacity.invalid) return res.status(400).json({ message: 'Capacity must be a whole number from 1 to 100000' });
     if (capacity.present) fields.capacity = capacity.value;
+    if (fields.date || fields.durationMinutes) {
+      if (await scheduleConflict(event, fields)) return res.status(409).json({ message: 'This time conflicts with an attendee registration.' });
+      editFilter.updatedAt = event.updatedAt;
+    }
     const updated = await Event.findOneAndUpdate({ _id: id, ...editFilter }, { $set: fields },
       { returnDocument: 'after', runValidators: true });
-    if (!updated) return res.status(403).json({ message: 'Event or editing access no longer available.' });
+    if (!updated) return res.status(409).json({ message: 'The event or your permissions changed. Refresh and try again.' });
     if (capacity.present) await registrations.syncSeats(updated);
     const [details] = await registrations.publicEvents([await Event.findById(id)]);
     await record(updated, req.user, 'Edited event details', [event.createdBy, req.user._id]);
@@ -324,6 +339,7 @@ const deleteEvent = async (req, res) => {
     }
     const deleted = await Event.findOneAndDelete({ _id: id, createdBy: event.createdBy });
     if (!deleted) return res.status(409).json({ message: 'Ownership changed. Reload the event.' });
+    await User.updateMany({ bookmarks: id }, { $pull: { bookmarks: id } });
     await evictEvent(id);
     await record(event, req.user, 'Deleted event', [event.createdBy, req.user._id]);
     publishEvent(id);

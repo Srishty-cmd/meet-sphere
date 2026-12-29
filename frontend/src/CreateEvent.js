@@ -18,6 +18,7 @@ function CreateEvent({ currentUser }) {
     description: '',
     date: '',
     time: '',
+    durationMinutes: '120',
     location: '',
     category: '',
     capacity: '',
@@ -54,7 +55,8 @@ function CreateEvent({ currentUser }) {
       const payload = {
         title: formData.title,
         description: formData.description,
-        date: dateTimeString,
+        date: new Date(dateTimeString).toISOString(),
+        durationMinutes: Number(formData.durationMinutes),
         location: formData.location,
         category: formData.category,
         ...(formData.capacity ? { capacity: Number(formData.capacity) } : {}),
@@ -156,6 +158,12 @@ function CreateEvent({ currentUser }) {
                 />
               </div>
             </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="durationMinutes" className="field-label">Duration (minutes)</label>
+            <input id="durationMinutes" name="durationMinutes" className="field-input" type="number" min="1" max="10080"
+              value={formData.durationMinutes} onChange={handleChange} required />
           </div>
 
           <div className="form-group">

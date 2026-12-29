@@ -8,7 +8,7 @@ Start the [local demo](../README.md#try-the-local-demo). Open an organizer sessi
 | --- | --- | --- |
 | 0:00–0:15 | The organizer opens **Campus Tech Talk** from **Dashboard**. | “MeetSphere helps organizers plan a community event and manage registrations in one workspace.” |
 | 0:15–0:35 | In **Event Prep**, expand **Campus Tech Talk run of show**. Show its link to the event, or generate a new blueprint and save it. | “Staff can save a preparation plan with the event. This session uses the template fallback, so the demo runs without an AI key.” |
-| 0:35–0:55 | Switch to the attendee session and select **Join event**. Return to the organizer dashboard, refresh, and open the participant list. | “The server enforces the one-event rule for participants. Public event cards show the count, while organizers can view the roster.” |
+| 0:35–0:55 | Switch to the attendee session and select **Join event**. Return to the organizer dashboard, refresh, and open the participant list. | “Participants can join multiple events when their schedules do not overlap. Public event cards show the count, while organizers can view the roster.” |
 | 0:55–1:20 | In **Chatbox**, join **Tech Talk planning** as the attendee. With the organizer already in the chat, send “I’ll bring a laptop for the workshop.” | “The message reaches the other client through Socket.IO and persists in MongoDB. Reconnecting recovers missed messages.” |
 | 1:20–1:30 | Show the repository README and CI checks. | “Automated tests cover permissions, concurrent joins, reconnects, and downloading a private attachment after the API restarts.” |
 

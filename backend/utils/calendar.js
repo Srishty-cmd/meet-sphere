@@ -45,10 +45,10 @@ function buildIcs(event, { durationHours = 2 } = {}) {
     `UID:${event.id}@meetsphere`,
     `DTSTAMP:${stamp(new Date(event.updatedAt ?? start))}`,
   ];
-  if (midnight) {
+  if (midnight && !event.durationMinutes) {
     lines.push(`DTSTART;VALUE=DATE:${dateOnly(start)}`, `DTEND;VALUE=DATE:${dateOnly(new Date(start.getTime() + 24 * 3600 * 1000))}`);
   } else {
-    lines.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(new Date(start.getTime() + durationHours * 3600 * 1000))}`);
+    lines.push(`DTSTART:${stamp(start)}`, `DTEND:${stamp(new Date(start.getTime() + (event.durationMinutes ?? durationHours * 60) * 60000))}`);
   }
   lines.push(
     `SUMMARY:${escapeText(event.title)}`,

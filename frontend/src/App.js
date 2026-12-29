@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
+import { useEventTeams, sectionsFor, TeamPanel, TeamTabs } from "./EventTeams";
 import Home from "./Home";
 import Landing from "./Landing";
 import Login from "./Login";
@@ -170,6 +171,10 @@ function App() {
 
   const [currentUser, setCurrentUser] = useState(getStoredUser);
 
+  const teams = useEventTeams(currentUser, currentPage, setEvents);
+  useEffect(() => {
+    if (currentPage === "create") teams.setTab("My Events");
+  }, [currentPage, teams.setTab]);
   const [dashboardExpandedId, setDashboardExpandedId] = useState(null);
   const [dashboardShowParticipantsId, setDashboardShowParticipantsId] = useState(null);
   const [dashboardShowVolunteersId, setDashboardShowVolunteersId] = useState(null);
@@ -178,6 +183,14 @@ function App() {
   const [dashboardSaving, setDashboardSaving] = useState(false);
   const [dashboardMessage, setDashboardMessage] = useState(null);
   const [dashboardRoster, setDashboardRoster] = useState(null);
+
+  useEffect(() => {
+    if (!dashboardEdit || !teams.data || currentUser?.role !== 'core') return;
+    const item = events.find(event => event._id === dashboardEdit._id);
+    if (item && !canManageResource(currentUser, item) && !teams.data[item._id]?.mine?.canEdit) {
+      setDashboardEdit(null);
+    }
+  }, [dashboardEdit, events, currentUser, teams.data]);
 
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
@@ -561,7 +574,10 @@ function App() {
   };
 
   const renderDashboard = () => {
-    const currentUserId = currentUser?.id;
+    const currentUserId = currentUser?.id || currentUser?._id;
+    const core = currentUser?.role === 'core';
+    const sections = core && sectionsFor(events, currentUser, teams.data);
+    const visibleEvents = core ? sections[teams.tab] : events;
 
     const loadRoster = async (id) => {
       setDashboardRoster(null);
@@ -663,6 +679,10 @@ function App() {
       setDashboardMessage(null);
       try {
         const { _id, ...body } = dashboardEdit;
+        const original = events.find(event => event._id === _id);
+        // A title edit must not reset the existing event time to midnight.
+        if (original && body.date === toDateInputValue(original.date)) delete body.date;
+        if (original && String(body.capacity) === String(original.capacity ?? '')) delete body.capacity;
         await axios.put(`${API_BASE}/api/events/${_id}`, body, {
           headers: authHeaders(auth),
         });
@@ -722,10 +742,11 @@ function App() {
           </button>
         </div>
         <p className="page-subtitle">
-          Browse every event in one place. Click <strong>View details</strong> to
-          see the full description. If you created an event, use{" "}
-          <strong>Edit</strong> to update it and save.
+          {core ? "Manage requests on your events or explore other teams to offer your help."
+            : "Choose View details to see the full description and schedule."}
         </p>
+        {core && <TeamTabs sections={sections} teams={teams} />}
+        {teams.error && <p role="alert" className="alert-error">{teams.error} <button onClick={teams.refresh}>Retry</button></p>}
         {notices.map((notice) => (
           <div key={`${notice.createdAt}-${notice.message}`} role="status" className="alert-success">
             {notice.message}{" "}
@@ -749,19 +770,29 @@ function App() {
             {eventsError}{" "}
             <button type="button" className="link-button" onClick={retryEvents}>Retry</button>
           </div>
+        ) : core && !teams.data && !teams.error && ['My Requests', 'My Collaborations'].includes(teams.tab) ? (
+          <p role="status">Loading your teams...</p>
+        ) : core && !visibleEvents.length ? (
+          <p className="empty-text">{({
+            'My Events': 'No events of your own yet. Create an event or explore other teams.',
+            'Explore Events': 'No events from other organizers yet.',
+            'My Collaborations': 'Teams you join will appear here.',
+            'My Requests': 'You have not requested to join a team yet.',
+          })[teams.tab]}</p>
         ) : events.length === 0 ? (
           <p className="empty-text">No events yet. Create one from Create.</p>
         ) : (
           <div className="event-grid">
-            {events.map((ev) => {
+            {visibleEvents.map((ev) => {
               const id = ev._id || ev.id;
               const expanded = dashboardExpandedId === id;
               const showingParticipants = dashboardShowParticipantsId === id;
               const showingVolunteers = dashboardShowVolunteersId === id;
               const showingCore = dashboardShowCoreId === id;
-              const editing =
-                dashboardEdit && String(dashboardEdit._id) === String(id);
               const canManage = canManageResource(currentUser, ev);
+              const team = teams.data?.[id];
+              const delegated = core && team?.mine?.status === 'approved' && team.mine.canEdit;
+              const editing = (canManage || delegated) && dashboardEdit && String(dashboardEdit._id) === String(id);
               const joined = joinedEventIds.includes(id);
               const waitlisted = waitlistedEventIds.includes(id);
               const full = ev.spotsLeft === 0;
@@ -792,14 +823,19 @@ function App() {
                   {waitlisted && waitlistPositions[id] && (
                     <p><span>Your place:</span> #{waitlistPositions[id]} on the waitlist</p>
                   )}
-                  <button
+                  {isStaff(currentUser) && <TeamPanel event={ev} info={team} manage={canManage} refresh={teams.refresh} />}
+                  {delegated && <button className="btn-dashboard btn-dashboard-edit" type="button"
+                    onClick={() => editing ? setDashboardEdit(null) : startEdit(ev)}>
+                    {editing ? "Cancel edit" : "Edit"}
+                  </button>}
+                  {!core && String(ev.createdBy) !== currentUserId && <button
                     type="button"
                     className="btn-dashboard btn-dashboard-view"
                     onClick={() => updateRegistration(id, joined || waitlisted)}
                     disabled={Boolean(loadingJoinId) || Boolean(currentUser && registrationStatus !== 'ready')}
                   >
                     {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : waitlisted ? 'Leave waitlist' : full ? 'Join waitlist' : 'Join event'}
-                  </button>
+                  </button>}
                   {(joined || waitlisted) && (
                     <a className="calendar-link" href={`${API_BASE}/api/events/${id}/calendar.ics`} download>Add to calendar</a>
                   )}
@@ -840,7 +876,7 @@ function App() {
                         onClick={() => toggleCore(ev)}
                         style={{ backgroundColor: showingCore ? '#cbd5e1' : '#8b5cf6', color: showingCore ? '#1e293b' : 'white' }}
                       >
-                        {showingCore ? "Hide Core" : "View Core"}
+                        {showingCore ? "Hide Core registrations" : "Core registrations"}
                       </button>
                       <button
                         type="button"
@@ -894,7 +930,7 @@ function App() {
 
                         let titleLabel = "Participants";
                         if (showingVolunteers) titleLabel = "Volunteers";
-                        if (showingCore) titleLabel = "Core Members";
+                        if (showingCore) titleLabel = "Core registrations (attendance only)";
 
                         return (
                           <>
@@ -912,7 +948,7 @@ function App() {
                                         <span style={{ fontWeight: '600', color: '#1e293b', display: 'block' }}>{p.name || 'Unknown User'} {isMe && '(You)'}</span>
                                         <span style={{ fontSize: '12px', color: '#64748b' }}>{p.email || 'No email provided'} &bull; {p.role || 'user'}</span>
                                       </div>
-                                      {!isMe && (
+                                      {!isMe && String(ev.createdBy) !== String(pId) && (
                                         <button
                                           onClick={() => handleDashboardRemoveParticipant(id, pId)}
                                           style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: 'none', padding: '6px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
@@ -1246,6 +1282,9 @@ function App() {
             isLanding ? "page-content page-content--landing" : "page-content"
           }
         >
+          {teams.notice && <div className="team-notice" role="status">
+            {teams.notice}<button type="button" onClick={teams.dismiss}>Dismiss</button>
+          </div>}
           {renderPage()}
         </main>
       )}

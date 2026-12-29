@@ -30,6 +30,17 @@ const eventSchema = new mongoose.Schema(
       ref: 'User',
       required: true,
     },
+    // One private request per user. Approval is the membership itself.
+    teamRequests: {
+      select: false,
+      default: undefined,
+      type: [{
+        user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled', 'removed', 'left'], required: true },
+        reason: String, skills: String, decision: String, canEdit: Boolean,
+        requestedAt: Date, reviewedAt: Date, reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      }],
+    },
     // Optional seat limit for participant registrations. Staff and volunteers
     // are not counted. seatsTaken is only maintained while a capacity is set.
     capacity: { type: Number, min: 1, max: 100000, default: null },

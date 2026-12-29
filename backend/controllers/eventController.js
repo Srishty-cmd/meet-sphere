@@ -5,7 +5,7 @@ const User = require('../models/User');
 const registrations = require('../utils/eventRegistrations');
 const { issueTicket, readTicket } = require('../utils/tickets');
 const { buildIcs, fileName } = require('../utils/calendar');
-const { emitToEventStaff } = require('../utils/socketHub');
+const { emitToEventStaff, publishEvent } = require('../utils/socketHub');
 
 const eventFields = {
   title: (value) => boundedText(value, 150),
@@ -74,6 +74,8 @@ const createEvent = async (req, res) => {
       participants: [req.user._id],
     });
 
+    const [details] = await registrations.publicEvents([event]);
+    publishEvent(event.id, details);
     return res.status(201).json(event);
   } catch (error) {
     return res.status(500).json({ message: 'Failed to create event' });
@@ -89,6 +91,9 @@ const joinEvent = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
 
+    if (req.user.role === 'core') {
+      return res.status(403).json({ message: 'Request team access from the event owner instead.' });
+    }
     let outcome = 'registered';
     if (req.user.role === 'participant') {
       outcome = await registrations.registerParticipant(event, req.user._id);
@@ -119,6 +124,9 @@ const joinEvent = async (req, res) => {
 
 const leaveEvent = async (req, res) => {
   const { eventId } = req.params;
+  if (await Event.exists({ _id: eventId, createdBy: req.user._id })) {
+    return res.status(409).json({ message: 'The event owner cannot leave the event.' });
+  }
   await registrations.unregister(eventId, req.user._id);
   const event = await Event.findById(eventId);
   const [details] = await registrations.publicEvents(event ? [event] : []);
@@ -181,8 +189,10 @@ const getAnalytics = async (req, res) => {
   try {
     const event = await Event.findById(req.params.id);
     if (!event) return res.status(404).json({ message: 'Event not found' });
-    if (!canManageResource(req.user, event)) {
-      return res.status(403).json({ message: 'Only the organizer or an admin can view event analytics' });
+    if (!canManageResource(req.user, event) && !(req.user.role === 'core' && await Event.exists({
+      _id: event._id, teamRequests: { $elemMatch: { user: req.user._id, status: 'approved' } },
+    }))) {
+      return res.status(403).json({ message: 'Event team access required for analytics' });
     }
     const roster = await registrations.getRoster(event);
     const attendees = roster.filter((person) => person.role === 'participant');
@@ -267,20 +277,25 @@ const updateEvent = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
 
-    if (!canManageResource(req.user, event)) {
-      return res.status(403).json({ message: 'Only the organizer or an admin can edit this event' });
+    const owner = canManageResource(req.user, event);
+    const editFilter = owner ? { createdBy: event.createdBy } : {
+      teamRequests: { $elemMatch: { user: req.user._id, status: 'approved', canEdit: true } },
+    };
+    if (!owner && !await Event.exists({ _id: id, ...editFilter })) {
+      return res.status(403).json({ message: 'You need edit permission from the event owner.' });
     }
     const capacity = parseCapacity(req.body ?? {});
     const textFields = Object.keys(eventFields).some((key) => Object.hasOwn(req.body ?? {}, key));
     const fields = textFields || !capacity.present ? validateEvent(req.body ?? {}, true) : {};
     if (!fields) return res.status(400).json({ message: 'Provide valid event fields to update' });
     if (capacity.invalid) return res.status(400).json({ message: 'Capacity must be a whole number from 1 to 100000' });
-    event.set(fields);
-    if (capacity.present) event.capacity = capacity.value;
-
-    await event.save();
-    if (capacity.present) await registrations.syncSeats(event);
+    if (capacity.present) fields.capacity = capacity.value;
+    const updated = await Event.findOneAndUpdate({ _id: id, ...editFilter }, { $set: fields },
+      { returnDocument: 'after', runValidators: true });
+    if (!updated) return res.status(403).json({ message: 'Event or editing access no longer available.' });
+    if (capacity.present) await registrations.syncSeats(updated);
     const [details] = await registrations.publicEvents([await Event.findById(id)]);
+    publishEvent(id, details);
     return res.status(200).json(details);
   } catch (error) {
     return res.status(500).json({ message: 'Failed to update event' });
@@ -302,6 +317,7 @@ const deleteEvent = async (req, res) => {
       return res.status(403).json({ message: 'Only the organizer or an admin can delete this event' });
     }
     await Event.findByIdAndDelete(id);
+    publishEvent(id);
     return res.status(200).json({ message: 'Event deleted successfully' });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to delete event' });
@@ -323,6 +339,7 @@ const removeParticipant = async (req, res) => {
     if (!canManageResource(req.user, event)) {
       return res.status(403).json({ message: 'Only the organizer or an admin can manage this roster' });
     }
+    if (event.createdBy.equals(participantId)) return res.status(409).json({ message: 'Cannot remove the owner.' });
     await registrations.unregister(eventId, participantId);
     const updated = await Event.findById(eventId);
     if (!updated) return res.status(404).json({ message: 'Event not found' });

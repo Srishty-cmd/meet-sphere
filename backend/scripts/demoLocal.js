@@ -24,10 +24,12 @@ async function seedDemo() {
     { name: 'Asha Rao', email: 'organizer@example.test', role: 'core' },
     { name: 'Dev Shah', email: 'attendee@example.test', role: 'participant' },
     { name: 'Mira Sen', email: 'volunteer@example.test', role: 'volunteer' },
+    { name: 'Rahul Sen', email: 'rahul@example.test', role: 'core', key: 'CORE_RAHUL' },
+    { name: 'Priya Das', email: 'priya@example.test', role: 'core', key: 'CORE_PRIYA' },
     { name: 'Demo Admin', email: 'admin@example.test', role: 'admin' },
   ];
   const credentials = accounts.map(account => {
-    const key = 'DEMO_' + account.role.toUpperCase() + '_PASSWORD';
+    const key = 'DEMO_' + (account.key || account.role.toUpperCase()) + '_PASSWORD';
     const configured = process.env[key] || process.env.DEMO_PASSWORD || local[key];
     const password = configured || 'Demo-' + randomBytes(12).toString('base64url');
     if (Buffer.byteLength(password) < 8 || Buffer.byteLength(password) > 72) throw new Error(key + ' must be 8 to 72 bytes.');

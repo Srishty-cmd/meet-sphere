@@ -12,12 +12,13 @@ npm run build
 npm run demo:local
 ```
 
-Open the URL printed in the terminal, normally `http://127.0.0.1:5055/login`. The launcher prints four accounts with generated passwords unless configured through DEMO_PASSWORD or individual DEMO_<ROLE>_PASSWORD entries in backend/.env.demo.local (ADMIN, CORE, VOLUNTEER, PARTICIPANT). It binds to loopback, uses a fresh local database, and enables template-based Event Prep without a Gemini key. Stop it with Ctrl+C to clean up the session. Use `DEMO_PORT` if port 5055 is occupied or `DEMO_MONGO_PORT` if local MongoDB uses another port.
+Open the URL printed in the terminal, normally `http://127.0.0.1:5055/login`. The launcher prints six accounts with generated passwords unless configured through DEMO_PASSWORD or individual DEMO_<ROLE>_PASSWORD entries in backend/.env.demo.local (ADMIN, CORE, CORE_RAHUL, CORE_PRIYA, VOLUNTEER, PARTICIPANT). It binds to loopback, uses a fresh local database, and enables template-based Event Prep without a Gemini key. Stop it with Ctrl+C to clean up the session. Use `DEMO_PORT` if port 5055 is occupied or `DEMO_MONGO_PORT` if local MongoDB uses another port.
 
 | Sign in as | Try this |
 | --- | --- |
 | `admin@example.test` | View the roster for an event owned by another organizer. |
 | `organizer@example.test` | Open **Campus Tech Talk** on the dashboard, generate or open a linked plan in Event Prep, and check the attendee roster. |
+| `rahul@example.test` or `priya@example.test` | Request access to Campus Tech Talk from Explore Events. |
 | `attendee@example.test` | Join **Campus Tech Talk** from the dashboard, then join **Tech Talk planning** and send the organizer a message. |
 | `volunteer@example.test` | Read the shared Event Prep plan and coordinate in the planning group. |
 
@@ -75,6 +76,17 @@ With Node.js 24, run `npm ci` once at the repository root. Start MongoDB and run
 You can also run `npm start` inside each folder. Use localhost as shown. Separate ports keep sessions independent in the same browser. Press Ctrl+C in a terminal to stop that frontend. Port 3000 is optional.
 
 Each folder has its own entry point and launcher. The apps share React components in `frontend/src` and proxy API and Socket.IO traffic to the same local backend. The login form checks the account role and the server enforces permissions. Only volunteers and participants can sign up. Use accounts from the development database. The standalone demo on port 5055 uses a separate database.
+
+## Try event team approvals
+
+Use two independent browser profiles on port 3002 with two Core accounts, or two profiles in the demo on port 5055. Stay on the same server for both sessions.
+
+1. Create an event as the organizer. Open **My Events** and expand **Manage team**.
+2. In the other session select **Explore Events**, choose **Request to join**, describe how you can help and send the request. Follow it in **My Requests**.
+3. The owner can approve or decline with an optional reason. An admin can also review requests. Approved collaborators see the team, tasks and analytics in **My Collaborations**. The owner or admin can separately enable editing of event details or remove a collaborator.
+4. Applicants can cancel, leave or reapply. Only the latest request per person is retained. Live alerts reach the owner and applicant while connected. The dashboard reloads status on reconnect.
+
+Team approval never consumes a participant seat. Existing Core registrations remain attendance records only. Event deletion, check-in, roster access and approving another request remain limited to the owner and admins. Existing public chat groups are independent of event teams.
 
 ## Deploy on Render
 

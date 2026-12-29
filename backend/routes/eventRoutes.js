@@ -24,6 +24,12 @@ router.param('id', validateId);
 router.param('eventId', validateId);
 router.param('participantId', validateId);
 
+const team = require('../controllers/teamController');
+router.param('requestId', validateId);
+router.get('/team-overview', protect, team.overview);
+router.post('/:id/requests', protect, team.requestAccess);
+router.patch('/:id/requests/:requestId/:action', protect, team.transition);
+
 router.get('/', getEvents);
 router.get('/my-events', protect, getMyEvents);
 router.get('/joined-events', protect, getJoinedEvents);

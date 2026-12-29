@@ -108,7 +108,7 @@ async function publicEvents(events) {
     .select('participantEvent').lean();
   for (const person of registered) rosterIds.get(String(person.participantEvent)).add(String(person._id));
   return events.map(event => {
-    const { participants, waitlist, seatsTaken, checkIns, tasks, ...details } = event.toObject();
+    const { participants, waitlist, seatsTaken, checkIns, tasks, teamRequests, ...details } = event.toObject();
     const waitlistCount = (waitlist ?? []).length;
     const spotsLeft = details.capacity == null ? null : Math.max(0, details.capacity - (seatsTaken ?? 0));
     return { ...details, participantCount: rosterIds.get(event.id).size, spotsLeft, waitlistCount };

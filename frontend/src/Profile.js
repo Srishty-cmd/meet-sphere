@@ -28,7 +28,7 @@ function Profile({ currentUser }) {
   let badgeClass = "role-participant";
 
   if (rawRole === 'core' || rawRole === 'admin') {
-    roleDisplayName = "Core Member (Admin)";
+    roleDisplayName = rawRole === "admin" ? "Admin" : "Core Member";
     badgeClass = "role-admin";
   } else if (rawRole === 'volunteer') {
     roleDisplayName = "Volunteer";

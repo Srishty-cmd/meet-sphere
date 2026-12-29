@@ -9,6 +9,9 @@ jest.mock('axios', () => ({
   post: jest.fn(),
   request: jest.fn(),
 }));
+jest.mock('socket.io-client', () => ({ io: () => ({
+  on: jest.fn(), removeAllListeners: jest.fn(), disconnect: jest.fn(),
+}) }));
 jest.mock('@jitsi/react-sdk', () => ({ JitsiMeeting: () => null }));
 
 afterEach(() => localStorage.clear());

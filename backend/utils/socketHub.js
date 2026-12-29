@@ -24,4 +24,13 @@ const revokeGroupAccess = (groupId, userId) => {
   emitToGroup(groupId, 'memberRemoved', String(userId));
 };
 
-module.exports = { setIo, staffRoom, emitToEventStaff, emitToGroup, revokeGroupAccess, groupRoom, userRoom };
+// Only send the public projection, never the raw event or any request records.
+function publishEvent(id, event = null) {
+  ioInstance?.emit('eventPublished', { id: String(id), event });
+}
+
+function notifyTeam(userId, eventId, message) {
+  ioInstance?.to(userRoom(userId)).emit('teamChanged', { eventId: String(eventId), message });
+}
+
+module.exports = { publishEvent, notifyTeam, setIo, staffRoom, emitToEventStaff, emitToGroup, revokeGroupAccess, groupRoom, userRoom };

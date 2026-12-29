@@ -722,3 +722,71 @@ test('organizers see fill, waitlist and arrival analytics and nobody else can', 
   const none = await (await request(`/api/events/${empty._id}/analytics`, { user: planner })).json();
   assert.deepEqual([none.registered, none.capacity, none.fillRate, none.checkInRate], [0, null, null, null]);
 });
+
+test('event team requests are private, atomic, revocable and independent from attendance', async t => {
+  const created = await Event.create({
+    title: 'Build night', description: 'Team approvals', category: 'Code', location: 'Hall',
+    date: new Date('2030-05-01'), createdBy: owner._id, participants: [owner._id], capacity: 1,
+  });
+  const path = '/api/events/' + created.id;
+  const ask = (user = otherOrganizer) => request(path + '/requests', {
+    method: 'POST', user, body: { reason: 'Private motivation', skills: 'Design', canEdit: true },
+  });
+  const decide = (id, action, user = owner, body = {}) =>
+    request(path + '/requests/' + id + '/' + action, { method: 'PATCH', user, body });
+  const summary = async user => (await (await request('/api/events/team-overview', { user })).json())[created.id];
+  const edit = () => request(path, { user: otherOrganizer, method: 'PUT', body: { title: 'Team night' } });
+  const analytics = () => request(path + '/analytics', { user: otherOrganizer });
+  const client = connectSocket(base, { auth: { token: token(owner) }, transports: ['websocket'] });
+  t.after(() => client.disconnect());
+  await once(client, 'connect', { signal: AbortSignal.timeout(4000) });
+  assert.equal((await request('/api/events/join/' + created.id, { method: 'POST', user: otherOrganizer })).status, 403);
+  assert.equal((await request('/api/events/join/' + created.id, { method: 'DELETE', user: owner })).status, 409);
+  assert.equal((await ask(owner)).status, 403);
+  assert.equal((await ask(attendee)).status, 403);
+  const notification = once(client, 'teamChanged', { signal: AbortSignal.timeout(4000) });
+  const results = await Promise.all([ask(), ask()]);
+  assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+  assert.equal((await notification)[0].eventId, created.id);
+  const first = await results.find(r => r.status === 201).json();
+  const outsider = await User.create({ name: 'Observer', role: 'core', email: 'observer@example.test', password: 'unused' });
+  assert.deepEqual((await summary(outsider)).requests, []);
+  assert.equal((await decide(first._id, 'approve', outsider)).status, 403);
+  const tasks = () => request('/api/event-prep/plan/' + created.id, { user: otherOrganizer });
+  assert.equal((await tasks()).status, 403);
+  assert.equal((await summary(owner)).requests[0].reason, 'Private motivation');
+  assert.equal((await summary(otherOrganizer)).mine.status, 'pending');
+  assert.equal((await request('/api/events/team-overview', { user: attendee })).status, 403);
+  assert.equal((await (await request(path)).json()).teamRequests, undefined);
+  assert.equal((await decide(first._id, 'approve', otherOrganizer)).status, 403);
+  assert.equal((await decide(first._id, 'cancel', otherOrganizer)).status, 200);
+  const second = await (await ask()).json();
+  assert.equal((await decide(first._id, 'approve')).status, 404);
+  assert.equal((await decide(second._id, 'reject', owner, { decision: 'Team full' })).status, 200);
+  assert.equal((await summary(otherOrganizer)).mine.decision, 'Team full');
+  const third = await (await ask()).json();
+  assert.equal((await analytics()).status, 403);
+  const decisions = await Promise.all([decide(third._id, 'approve'), decide(third._id, 'approve')]);
+  assert.deepEqual(decisions.map(r => r.status).sort(), [200, 409]);
+  assert.equal((await analytics()).status, 200);
+  assert.equal((await tasks()).status, 200);
+  assert.equal((await edit()).status, 403);
+  assert.equal((await decide(third._id, 'permissions', owner, { canEdit: true })).status, 200);
+  const update = once(client, 'eventPublished', { signal: AbortSignal.timeout(4000) });
+  assert.equal((await edit()).status, 200);
+  const [published] = await update;
+  assert.equal(published.event.title, 'Team night');
+  assert.equal(published.event.teamRequests, undefined);
+  assert.equal(published.event.participants, undefined);
+  assert.equal((await request(path, { method: 'DELETE', user: otherOrganizer })).status, 403);
+  assert.equal((await request(path + '/roster', { user: otherOrganizer })).status, 403);
+  assert.equal((await decide(third._id, 'remove')).status, 200);
+  assert.equal((await edit()).status, 403);
+  assert.equal((await analytics()).status, 403);
+  assert.equal((await tasks()).status, 403);
+  const fourth = await (await ask()).json();
+  assert.equal((await decide(fourth._id, 'approve', admin)).status, 200);
+  assert.equal((await decide(fourth._id, 'leave', otherOrganizer)).status, 200);
+  assert.equal((await summary(otherOrganizer)).mine.status, 'left');
+  assert.equal((await (await request(path)).json()).spotsLeft, 1);
+});

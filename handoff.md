@@ -103,6 +103,15 @@ Home and Dashboard reload events on entry, including after event creation. All 1
 
 Chatbox fields now use contrasting text in both themes. Successful submissions show the returned group immediately. All 17 frontend tests passed. Verified typing, creation, reload and an unsent message draft in Edge on port 3002, then removed the temporary group. Other tabs still need to reload the group list.
 
+## Event teams (December 29, 2026)
+
+- Core dashboards now have My Events, Explore Events, My Collaborations and My Requests. Core users request team access instead of joining directly. Owners and admins review requests and grant editing separately. Collaborators can read tasks and analytics. Deleting, check-in, roster access and approvals stay with the owner or admin.
+- The latest private request per user lives in Event.teamRequests. Conditional writes prevent duplicate approvals. Approval itself represents membership. No migration or attendance change was made. Old Core attendance records confer no team permissions.
+- Live Socket.IO alerts reach owners and applicants. Staff dashboards receive public event changes. Request status reloads on reconnect. There is no historical notification inbox. Overview queries load all events and should be paginated at scale.
+- Local Core accounts for Rahul and Priya are in ignored creds.txt. Both logins verified on port 3002. Asha sees Manage team on coding competition and Rahul sees Request to join. No live request submitted. See README for the two-profile test. Restart the standalone demo to use new seed accounts.
+- Verified 20 backend and 17 frontend tests, production build and all 6 Playwright tests, including two Core sessions editing and revoking access. Initial permission checkbox timing failure was fixed with explicit buttons. Browser tests used the isolated test database. Existing Mongoose deprecation warnings remain.
+- Next implement private event team chat, then volunteer approvals and task assignment. Ownership transfer and durable activity history are pending. Existing community groups remain separate.
+
 ## Next work and known gaps
 
 1. Deployment is on hold at the user's request. When requested, use an authorized Render service or preview and verify the intended revision, configuration, Gemini if enabled, and Jitsi. Socket.IO room eviction does not enforce membership at the meeting provider.

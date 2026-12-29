@@ -1,7 +1,7 @@
 import { useAgenda, AgendaTabs, ended } from './ParticipantAgenda';
 import EventFeedback from './EventFeedback';
-import { useState, useEffect } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { lazy, Suspense, useState, useEffect } from "react";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { Inbox } from './EventWork';
 import { useEventTeams, sectionsFor, TeamPanel, TeamTabs } from "./EventTeams";
@@ -20,6 +20,8 @@ import {
   authHeaders, clearSession, getStoredToken, getStoredUser, hasStoredUser, saveSession, saveUser,
 } from "./session";
 import { canManageResource, isStaff } from "./roles";
+
+const AdminShell = lazy(() => import('./admin/AdminShell'));
 
 const PATH_TO_PAGE = {
   "/": "landing",
@@ -54,6 +56,8 @@ function normalizePathname(pathname) {
 
 function App() {
   const location = useLocation();
+  const [checkingAdmin, setCheckingAdmin] = useState(() => Boolean(getStoredToken() &&
+    (portalRole === 'admin' || getStoredUser()?.role === 'admin')));
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [currentPage, setCurrentPage] = useState(() => {
@@ -78,7 +82,7 @@ function App() {
 
   useEffect(() => {
     const token = getStoredToken();
-    if (!token || (!portalRole && hasStoredUser())) return;
+    if (!token || (!portalRole && hasStoredUser() && !checkingAdmin)) return;
     let cancelled = false;
     axios
       .get(`${API_BASE}/api/auth/me`, {
@@ -99,7 +103,7 @@ function App() {
         if (cancelled) return;
         clearSession();
         setCurrentUser(null);
-      });
+      }).finally(() => { if (!cancelled) setCheckingAdmin(false); });
     return () => {
       cancelled = true;
     };
@@ -337,7 +341,7 @@ function App() {
       setLoginMessage({ type: "success", text: "Login Successful!" });
 
       setTimeout(() => {
-        navigate("/home");
+        navigate(res.data.user?.role === "admin" ? "/dashboard" : "/home");
         setLoadingLogin(false);
       }, 800);
     } catch (err) {
@@ -580,14 +584,14 @@ function App() {
     );
   };
 
-  const renderDashboard = () => {
+  const renderDashboard = (selectedId) => {
     const currentUserId = currentUser?.id || currentUser?._id;
     const core = currentUser?.role === 'core';
     const volunteer = currentUser?.role === "volunteer";
     const sections = (volunteer || core) && sectionsFor(events, currentUser, teams.data);
     const participant = currentUser?.role === 'participant';
     const schedule = participant && agenda.sections(events, joinedEventIds, waitlistedEventIds);
-    const visibleEvents = sections ? sections[teams.tab] : participant ? schedule[agenda.tab] : events;
+    const visibleEvents = sections ? sections[teams.tab] : participant ? schedule[agenda.tab] : selectedId ? events.filter(e => e._id === selectedId) : events;
 
     const loadRoster = async (id) => {
       setDashboardRoster(null);
@@ -1158,6 +1162,20 @@ function App() {
         return <Landing />;
     }
   };
+
+  if (checkingAdmin) return <p role="status">Checking account...</p>;
+  if (portalRole === 'admin' && !['landing','login'].includes(currentPage) &&
+      (!getStoredToken() || currentUser?.role !== 'admin')) return <Navigate replace to="/login" />;
+  if (currentUser?.role === 'admin' && getStoredToken() && !['landing','login'].includes(currentPage)) {
+    if (currentPage === 'home') return <Navigate replace to="/dashboard" />;
+    return <Suspense fallback={<p role="status">Opening administration...</p>}>
+      <AdminShell user={currentUser} events={events} version={teams.version}
+        dark={darkMode} toggleTheme={() => setDarkMode(d => !d)}
+        logout={() => { clearSession(); setCurrentUser(null); navigate('/login', { replace: true }); }}>
+        {currentPage === 'dashboard' ? renderDashboard(searchParams.get('event')) : renderPage()}
+      </AdminShell>
+    </Suspense>;
+  }
 
   const isLanding = currentPage === "landing";
   const isLogin = currentPage === "login";

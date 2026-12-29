@@ -136,9 +136,24 @@ Added post-event feedback with hidden names by default, rating distribution, opt
 
 Implemented multiple registrations with per-account schedule leases, atomic event roster and seat updates, legacy participantEvent compatibility, duration-aware calendar exports, and waitlist conflict checks. Added My calendar, Saved, History, and inbox reminders within 24 hours of start. New events default to 120 minutes. Legacy midnight UTC events default to all day. Production build, 25 backend tests, 17 frontend tests and all 8 Edge browser tests passed. The participant browser test covers two adjacent bookings, saved events after reload, check-in history, anonymous feedback, PDF bytes and verification. The native Edge download produced a valid PDF but caused TargetClosedError at teardown. The regression test now inspects the generated download link and blob before the native handler opens.
 
+## Phase 12A - Admin foundation, changes 1-10
+
+1. Lazy Admin workspace shared by the production app and port 3001 in frontend/src/admin.
+2. Admin login redirect and server role revalidation.
+3. Collapsible sidebar with links to existing tools.
+4. Mobile navigation drawer.
+5. Locally bundled Inter and Lucide icon styling.
+6. Persistent light and dark themes.
+7. User and event search with Ctrl K and direct links.
+8. Notification menu with read and unread controls.
+9. Profile menu and sign-out.
+10. Edge regression test including mobile layout and a stale Admin role with a Core token.
+
+Production build, 17 frontend tests and the Admin browser test passed. Existing event controls remain under Events. Users is a read-only directory pending 12C. Push each verified group of ten changes to fix/socket-auth.
+
 ## Next work and known gaps
 
-- Phase 12 is role-specific dashboard work. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12B dashboard analytics. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

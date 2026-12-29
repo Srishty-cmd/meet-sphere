@@ -1,0 +1,65 @@
+﻿.ms-admin {
+  --rail:238px; --paper:#fff; --base:#f6f7fb; --ink:#161f36; --muted:#5b6981; --line:#e3e7ef; --accent:#5046d7;
+  font:14px/1.5 'Inter Variable',sans-serif; color:var(--ink); background:var(--base); min-height:100dvh;
+}
+.ms-admin.night { --paper:#182237; --base:#101728; --ink:#f3f5fc; --muted:#b5bed2; --line:#303c54; --accent:#b4b1ff; color-scheme:dark }
+.ms-admin :is(h1,h2,h3) { font-family:inherit; color:inherit; font-weight:680; letter-spacing:-.035em }
+.ms-admin h1 { font-size:clamp(24px,3vw,30px) }
+.ms-admin h2 { font-size:18px }
+.ms-admin h3 { font-size:16px }
+.ms-admin :focus-visible { outline:3px solid #8994ff; outline-offset:2px }
+.ms-admin :is(aside,header) :is(button,a),.ms-brand,.ms-search { display:flex; align-items:center; gap:12px; min-height:40px }
+.ms-admin :is(aside,header) svg { width:19px; height:19px; flex:none; stroke-width:1.8 }
+.ms-admin>aside { background:#101931; color:#c5cde1; position:fixed; inset:0 auto 0 0; width:var(--rail); overflow:auto; z-index:50; padding:0 15px 20px; display:flex; flex-direction:column }
+.ms-admin .ms-brand { color:white; font-size:20px; letter-spacing:-.7px; font-weight:750; padding:22px 10px; border-bottom:1px solid #ffffff18 }
+.ms-admin .ms-brand svg:first-child { width:30px; height:30px; color:#aaa7ff }
+.ms-admin nav { flex:1; padding-bottom:32px }
+.ms-admin nav small { display:block; text-transform:uppercase; letter-spacing:.14em; font-size:10px; font-weight:650; margin:26px 14px 10px; color:#949fb9 }
+.ms-admin nav a,.ms-exit { padding:11px 14px; margin:3px 0; border-radius:9px; font-weight:500 }
+.ms-admin nav a:hover,.ms-exit:hover { background:#ffffff10; color:white }
+.ms-admin nav a[aria-current] { color:white; background:#5147d8; box-shadow:0 4px 16px #0002 }
+.ms-body { margin-left:var(--rail) }
+.ms-body>header { background:var(--paper); border-bottom:1px solid var(--line); height:75px; display:flex; align-items:center; padding:0 3%; gap:10px; position:sticky; top:0; z-index:30 }
+.ms-body>header>button { padding:9px; border-radius:9px; color:var(--muted) }
+.ms-body>header button:hover,.ms-pop a:hover { background:var(--base); color:var(--accent) }
+.ms-search { position:relative; background:var(--base); border:1px solid var(--line); border-radius:10px; padding:0 12px; width:min(39%,470px); margin-right:auto; color:var(--muted) }
+.ms-search:focus-within { border-color:var(--accent) }
+.ms-admin .ms-search input { padding:0; background:none; border:0; box-shadow:none; color:var(--ink); min-width:0; font:inherit; outline:none }
+.ms-search input::placeholder { color:var(--muted) }
+.ms-search kbd { white-space:nowrap; font:12px inherit; background:var(--paper); border:1px solid var(--line); border-radius:5px; padding:1px 5px }
+.ms-bell { position:relative }
+.ms-bell b { position:absolute; right:-2px; top:-2px; font-size:10px; color:white; background:#c4294b; border-radius:18px; padding:1px 5px }
+.ms-account { text-align:left; border-left:1px solid var(--line) }
+.ms-account b { display:grid; place-items:center; background:#e6e5ff; color:#4338ca; border-radius:50%; width:37px; height:37px }
+.ms-account span { font-weight:650; color:var(--ink); max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.ms-account small { display:block; font-size:12px; color:var(--muted); font-weight:450 }
+.ms-pop { position:absolute; right:3%; top:calc(100% - 4px); z-index:4; background:var(--paper); padding:18px; width:min(365px,94vw); max-height:65vh; overflow:auto; border-radius:14px; border:1px solid var(--line); box-shadow:0 14px 45px #0c163124; color:var(--ink); overflow-wrap:anywhere }
+.ms-search .ms-pop { left:0; top:calc(100% + 10px); width:max(100%,300px) }
+.ms-pop :is(a,button) { padding:6px; width:100%; text-align:left; border-radius:6px }
+.ms-body>main { padding:30px 3% 60px; max-width:1680px; margin:auto; overflow-wrap:anywhere }
+.ms-panel { padding:22px; background:var(--paper); border:1px solid var(--line); border-radius:15px; margin-top:22px; box-shadow:0 2px 4px #0c163104 }
+.ms-admin :is(.ms-panel,.ms-pop) article { border-top:1px solid var(--line); padding:14px 0 }
+.ms-admin :is(.ms-panel,.ms-pop) article:first-child { border:0 }
+.ms-admin :is(.ms-panel,.ms-pop,main)>p,.ms-admin :is(.ms-panel,.ms-pop) article p { color:var(--muted) }
+.ms-admin .ms-panel a,.ms-admin main>a,.ms-admin .ms-pop article button { color:var(--accent); font-weight:600 }
+.ms-admin :is(aside,header) .ms-mobile { display:none }
+@media(min-width:901px){
+  .ms-admin.compact { --rail:80px }
+  .compact>aside :is(span,small) { display:none }
+  .compact>aside nav { margin-top:20px }
+}
+@media(max-width:900px){
+  .ms-body { margin:0 }
+  .ms-admin>aside,.ms-admin header .ms-desktop { display:none }
+  .ms-admin.expanded>aside,.ms-admin :is(aside,header) .ms-mobile { display:flex }
+  .ms-shade { position:fixed; inset:0; background:#02061788; z-index:45 }
+  .ms-body>main { padding:20px 16px }
+}
+@media(max-width:680px){
+  .ms-account span,.ms-account svg,.ms-search kbd { display:none }
+  .ms-body>header { height:65px; padding:0 8px; gap:2px }
+  .ms-body>header>button { padding:7px }
+  .ms-admin .ms-search { position:static; flex:1; min-width:0; gap:6px; padding:0 7px }
+  .ms-search .ms-pop { left:3%; width:94% }
+  .ms-panel { padding:16px }
+}

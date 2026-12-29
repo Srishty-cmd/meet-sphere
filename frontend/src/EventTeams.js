@@ -6,6 +6,7 @@ import { getStoredToken, authHeaders } from './session';
 import { isStaff, canManageResource } from './roles';
 import { getErrorMessage } from './apiErrors';
 import './EventTeams.css';
+import { WorkBoard } from './EventWork';
 
 const url = API_BASE + '/api/events';
 const labels = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled', removed: 'Removed', left: 'Left team' };
@@ -16,16 +17,20 @@ export function useEventTeams(user, page, setEvents) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [tab, setTab] = useState('My Events');
-  const token = isStaff(user) ? getStoredToken() : null;
+  const volunteer = user?.role === "volunteer";
+  const token = user ? getStoredToken() : null;
   const refresh = useCallback(() => setVersion(v => v + 1), []);
   useEffect(() => {
     setSnapshot(null);
     setNotice('');
     setError('');
-    setTab('My Events');
+    setTab(volunteer ? 'Explore Events' : 'My Events');
     if (!token) return;
     const socket = io(API_BASE, { auth: { token } });
     socket.on('connect', refresh);
+    socket.on('disconnect', reason => {
+      if (reason === 'io server disconnect') window.location.reload();
+    });
     socket.on('eventPublished', ({ id, event }) => {
       setEvents(previous => {
         if (!event) return previous.filter(item => item._id !== id);
@@ -39,10 +44,10 @@ export function useEventTeams(user, page, setEvents) {
       refresh();
     });
     return () => { socket.removeAllListeners(); socket.disconnect(); };
-  }, [token, refresh, setEvents]);
+  }, [token, refresh, setEvents, volunteer]);
 
   useEffect(() => {
-    if (!token || page !== 'dashboard') return;
+    if (!token || (!volunteer && !isStaff(user)) || page !== 'dashboard') return;
     const controller = new AbortController();
     const { signal } = controller;
     axios.get(url + '/team-overview', { headers: authHeaders(token), signal })
@@ -57,15 +62,20 @@ export function useEventTeams(user, page, setEvents) {
         setError('Unable to load team permissions.');
       });
     return () => controller.abort();
-  }, [token, page, version]);
+  }, [token, page, version, volunteer, user]);
 
   return {
     data: snapshot?.token === token ? snapshot?.data : null,
-    notice, dismiss: () => setNotice(''), error, tab, setTab, refresh,
+    version, notice, dismiss: () => setNotice(''), error, tab: volunteer && !['Explore Events', 'My Applications', 'Approved Events'].includes(tab) ? 'Explore Events' : tab, setTab, refresh,
   };
 }
 
 export function sectionsFor(events, user, data) {
+  if (user.role === 'volunteer') return {
+    'Explore Events': events,
+    'My Applications': events.filter(e => data?.[e._id]?.mine),
+    'Approved Events': events.filter(e => data?.[e._id]?.mine?.status === 'approved'),
+  };
   const owned = event => canManageResource(user, event);
   const mine = event => data?.[event._id]?.mine;
   return {
@@ -80,7 +90,7 @@ export function TeamTabs({ sections, teams }) {
   const pending = Object.values(teams.data || {}).reduce((n, team) =>
     n + team.requests.filter(r => r.status === 'pending').length, 0);
   return (
-    <nav className="team-tabs" aria-label="Core dashboard">
+    <nav className="team-tabs" aria-label="Event sections">
       {Object.entries(sections).map(([name, list]) => (
         <button key={name} type="button" aria-pressed={teams.tab === name}
           onClick={() => teams.setTab(name)}>{name} <b>{list.length}</b></button>
@@ -97,7 +107,8 @@ function Review({ row, run, busy }) {
   const [reason, setReason] = useState('');
   return (
     <div className="team-review">
-      <strong>{row.user.name}</strong> · {labels[row.status]}
+      <strong>{row.user.name}</strong> / {row.kind === 'volunteer' ? 'Volunteer' : 'Core'}
+      {row.kind === 'volunteer' && <p>{[row.contact, row.department, row.availability, row.experience].filter(Boolean).join(' / ')}</p>} · {labels[row.status]}
       {pending ? <>
         {row.reason && <p>{row.reason}</p>}
         {row.skills && <p>Skills · {row.skills}</p>}
@@ -107,10 +118,14 @@ function Review({ row, run, busy }) {
         <button disabled={busy} onClick={() => run('approve', row)}>Approve</button>
         <button className="team-secondary" disabled={busy} onClick={() => run('reject', row, { decision: reason })}>Reject</button>
       </> : <>
-        <p>{row.canEdit ? 'Can edit event details' : 'View access only'}</p>
+        {row.kind !== 'volunteer' && <><p>{row.canEdit ? 'Can edit event details' : 'View access only'}</p>
         <button disabled={busy} onClick={() => run('permissions', row, { canEdit: !row.canEdit })}>
           {row.canEdit ? 'Revoke editing' : 'Allow editing'}
         </button>
+        <button disabled={busy} onClick={() => run('coordination', row, { canCoordinate: !row.canCoordinate })}>
+          {row.canCoordinate ? 'Revoke coordination' : 'Allow coordination'}
+        </button>
+        <p>Coordinators can review applications, view contact details and assign tasks.</p></>}
         <button className="team-secondary" disabled={busy} onClick={() => {
           if (window.confirm('Remove ' + row.user.name + ' from this event team?')) run('remove', row);
         }}>Remove from team</button>
@@ -136,7 +151,7 @@ function Collaboration({ id, info }) {
     }
   }
   return <>
-    <p>{info.mine.canEdit ? 'You can edit event details.' : 'View access only.'}</p>
+    <p>{info.mine.canEdit ? 'You can edit event details.' : 'Event details are read-only.'}</p>
     <details onToggle={e => { if (e.currentTarget.open) load(); }}>
       <summary>Team, tasks and analytics</summary>
       <p>{[info.owner, ...info.members].join(', ')}</p>
@@ -148,12 +163,13 @@ function Collaboration({ id, info }) {
   </>;
 }
 
-export function TeamPanel({ event, info, manage, refresh }) {
+export function TeamPanel({ user, event, info, manage, refresh }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [open, setOpen] = useState(false);
   if (!info) return null;
+  const volunteer = user.role === 'volunteer';
   const { mine, requests, owner } = info;
   const pending = requests.filter(r => r.status === 'pending');
   async function run(action, row, body = {}) {
@@ -167,7 +183,7 @@ export function TeamPanel({ event, info, manage, refresh }) {
       if (row) await axios.patch(base + '/' + row._id + '/' + action, body, options);
       else await axios.post(base, body, options);
       setFeedback(({ request: 'Request sent.', approve: 'Member approved.', reject: 'Request declined.',
-        cancel: 'Request cancelled.', permissions: 'Editing permission updated.', remove: 'Member removed.', leave: 'You left the team.' })[action]);
+        cancel: 'Request cancelled.', coordination: 'Coordination permission updated.', permissions: 'Editing permission updated.', remove: 'Member removed.', leave: 'You left the team.' })[action]);
       setOpen(false);
     } catch (err) {
       setError(getErrorMessage(err, 'Team update failed. Please retry.'));
@@ -179,16 +195,19 @@ export function TeamPanel({ event, info, manage, refresh }) {
   return (
     <div className="event-team">
       <p>Owner · <strong>{owner}</strong></p>
-      {manage ? (
+      {(manage || info.coordinator) && (
         <details>
           <summary>Manage team · {info.members.length + 1} {pending.length > 0 && ' · ' + pending.length + ' pending'}</summary>
           {!requests.length && <p>No other members or pending requests.</p>}
           {requests.map(row => <Review key={row._id} row={row} run={run} busy={busy} />)}
         </details>
-      ) : <>
+      )}
+      {(manage || mine?.status === 'approved') &&
+        <WorkBoard info={info} user={user} event={event} refresh={refresh} />}
+      {!manage && <>
         {mine && <p><strong>{labels[mine.status]}</strong>{mine.decision && ' · ' + mine.decision}</p>}
         {mine?.status === 'approved' ? <>
-          <Collaboration id={event._id} info={info} />
+          {!volunteer && <Collaboration id={event._id} info={info} />}
           <button disabled={busy} className="team-secondary" onClick={() => {
             if (window.confirm('Leave this team and lose your access?')) run('leave', mine);
           }}>Leave team</button>
@@ -203,10 +222,18 @@ export function TeamPanel({ event, info, manage, refresh }) {
               <textarea name="reason" rows={3} maxLength={500} required />
             </label>
             <label>Skills (optional)<input name="skills" maxLength={200} /></label>
+            {volunteer && <>
+              <strong>{user.name}</strong>
+              <label>Contact<input name="contact" defaultValue={user.email} maxLength={150} /></label>
+              <label>Availability<input name="availability" required maxLength={200} /></label>
+              <label>Experience<textarea name="experience" maxLength={500} /></label>
+              <label>Preferred department<select name="department"><option value="">Any</option>
+                {info.departments.map(d => <option key={d}>{d}</option>)}</select></label>
+            </>}
             <button disabled={busy} type="submit">Send request</button>
             <button disabled={busy} type="button" className="team-secondary" onClick={() => setOpen(false)}>Cancel</button>
           </form>
-        ) : <button disabled={busy} onClick={() => setOpen(true)}>Request to join</button>}
+        ) : <button disabled={busy} onClick={() => setOpen(true)}>{volunteer ? 'Apply as volunteer' : 'Request to join'}</button>}
       </>}
       {busy && <p role="status">Saving...</p>}
       {error && <p role="alert">{error}</p>}

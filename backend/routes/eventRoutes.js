@@ -33,6 +33,26 @@ router.patch('/:id/requests/:requestId/:action', protect, team.transition);
 router.get('/', getEvents);
 router.get('/my-events', protect, getMyEvents);
 router.get('/joined-events', protect, getJoinedEvents);
+const work = require('../controllers/workController');
+const { Activity } = require('../utils/activity');
+const { aiLimit } = require('../middleware/requestLimits');
+router.get('/inbox', protect, async (req, res) => {
+  const rows = await Activity.find({ recipients: req.user._id }).sort({ createdAt: -1 }).limit(100);
+  res.json(rows.map(row => ({ id: row.id, title: row.title, action: row.action, actor: row.actor,
+    createdAt: row.createdAt, read: row.readBy.some(id => id.equals(req.user._id)) })));
+});
+router.patch('/inbox/:id', protect, async (req, res) => {
+  const change = req.body?.read === false ? '$pull' : '$addToSet';
+  await Activity.updateOne({ _id: req.params.id, recipients: req.user._id }, { [change]: { readBy: req.user._id } });
+  res.sendStatus(204);
+});
+router.get('/activity', protect, require('../middleware/authMiddleware').adminOnly, async (req, res) => {
+  const rows = await Activity.find().select('event title actor action createdAt').sort({ createdAt: -1 });
+  res.json(rows);
+});
+router.get('/:id/work', protect, work.context, work.board);
+router.post('/:id/work/advice', protect, aiLimit, work.context, work.advice);
+router.post('/:id/work/:action', protect, work.context, work.save);
 router.get('/:id/calendar.ics', getCalendar);
 router.get('/:id/analytics', protect, getAnalytics);
 router.get('/:id/ticket', protect, getTicket);

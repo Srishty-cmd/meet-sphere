@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 
 const groupSchema = new mongoose.Schema({
+  event: { type: mongoose.Schema.Types.ObjectId, ref: 'Event' },
+  channel: { type: String, enum: ['team', 'core', 'announcements'] },
   name: {
     type: String,
     required: true,
@@ -22,5 +24,7 @@ const groupSchema = new mongoose.Schema({
     },
   ],
 }, { timestamps: true });
+
+groupSchema.index({ event: 1, channel: 1 }, { unique: true, partialFilterExpression: { event: { $exists: true } } });
 
 module.exports = mongoose.model('Group', groupSchema);

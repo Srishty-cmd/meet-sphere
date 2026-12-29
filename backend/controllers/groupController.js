@@ -1,3 +1,4 @@
+const { listChannels, withUnread } = require('../utils/eventChannels');
 const mongoose = require('mongoose');
 const Group = require('../models/Group');
 const { isStaff } = require('../utils/roles');
@@ -44,11 +45,11 @@ function demoSummary(lines) {
 // Fetch all groups where user is a member or open to join
 const getGroups = async (req, res) => {
   try {
-    const groups = await Group.find()
+    const groups = await Group.find({ event: { $exists: false } })
       .populate('createdBy', 'name role')
       .populate('members', 'name role')
       .sort({ createdAt: -1 });
-    res.status(200).json(groups);
+    res.status(200).json(await withUnread([...await listChannels(req.user), ...groups], req.user._id));
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch groups' });
   }
@@ -85,7 +86,7 @@ const createGroup = async (req, res) => {
 const joinGroup = async (req, res) => {
   try {
     const { id } = req.params;
-    const group = await Group.findByIdAndUpdate(id, { $addToSet: { members: req.user._id } }, { returnDocument: 'after' })
+    const group = await Group.findOneAndUpdate({ _id: id, event: { $exists: false } }, { $addToSet: { members: req.user._id } }, { returnDocument: 'after' })
       .populate('createdBy members', 'name role');
     if (!group) return res.status(404).json({ message: 'Group not found' });
     
@@ -99,7 +100,7 @@ const joinGroup = async (req, res) => {
 const leaveGroup = async (req, res) => {
   try {
     const { id } = req.params;
-    const group = await Group.findByIdAndUpdate(id, { $pull: { members: req.user._id } }, { returnDocument: 'after' });
+    const group = await Group.findOneAndUpdate({ _id: id, event: { $exists: false } }, { $pull: { members: req.user._id } }, { returnDocument: 'after' });
     if (!group) return res.status(404).json({ message: 'Group not found' });
     revokeGroupAccess(group.id, req.user._id);
     await group.populate('createdBy members', 'name role');
@@ -157,7 +158,7 @@ const uploadFileMessage = async (req, res) => {
     }
 
     const { filename, originalname } = req.file;
-    if (!(await belongsToGroup(id, req.user._id))) {
+    if (!(await belongsToGroup(id, req.user._id, true))) {
       return res.status(403).json({ message: 'Group membership required' });
     }
     const fileType = await attachments.getFileType(req.file);
@@ -167,7 +168,7 @@ const uploadFileMessage = async (req, res) => {
     attachmentId = await attachments.persistFile(req.file);
     if (attachmentId) {
       await attachments.removeFile(filename);
-      if (!(await belongsToGroup(id, req.user._id))) {
+      if (!(await belongsToGroup(id, req.user._id, true))) {
         return res.status(403).json({ message: 'Group membership required' });
       }
     }
@@ -215,7 +216,7 @@ const removeMember = async (req, res) => {
     if (req.user._id.equals(memberId.toLowerCase())) {
       return res.status(400).json({ message: 'Use leave group to remove yourself' });
     }
-    const group = await Group.findByIdAndUpdate(id, { $pull: { members: memberId } }, { returnDocument: 'after' });
+    const group = await Group.findOneAndUpdate({ _id: id, event: { $exists: false } }, { $pull: { members: memberId } }, { returnDocument: 'after' });
     if (!group) return res.status(404).json({ message: 'Group not found' });
     revokeGroupAccess(group.id, memberId.toLowerCase());
     await group.populate('createdBy members', 'name role');

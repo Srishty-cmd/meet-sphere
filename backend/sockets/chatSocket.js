@@ -81,8 +81,8 @@ function attachChatSocket(io) {
         if (text.length > MAX_MESSAGE_LENGTH) {
           return fail('Message is too long');
         }
-        if (!groupId || !(await belongsToGroup(groupId, socket.user._id))) {
-          return fail('You are not a member of this group');
+        if (!groupId || !(await belongsToGroup(groupId, socket.user._id, true))) {
+          return fail('You cannot post to this channel');
         }
 
         // The sender always comes from the verified token, never from the client.

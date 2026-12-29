@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
+import { Inbox } from './EventWork';
 import { useEventTeams, sectionsFor, TeamPanel, TeamTabs } from "./EventTeams";
 import Home from "./Home";
 import Landing from "./Landing";
@@ -576,8 +577,9 @@ function App() {
   const renderDashboard = () => {
     const currentUserId = currentUser?.id || currentUser?._id;
     const core = currentUser?.role === 'core';
-    const sections = core && sectionsFor(events, currentUser, teams.data);
-    const visibleEvents = core ? sections[teams.tab] : events;
+    const volunteer = currentUser?.role === "volunteer";
+    const sections = (volunteer || core) && sectionsFor(events, currentUser, teams.data);
+    const visibleEvents = sections ? sections[teams.tab] : events;
 
     const loadRoster = async (id) => {
       setDashboardRoster(null);
@@ -745,7 +747,8 @@ function App() {
           {core ? "Manage requests on your events or explore other teams to offer your help."
             : "Choose View details to see the full description and schedule."}
         </p>
-        {core && <TeamTabs sections={sections} teams={teams} />}
+        {currentUser && <Inbox key={currentUserId} user={currentUser} version={teams.version} />}
+        {sections && <TeamTabs sections={sections} teams={teams} />}
         {teams.error && <p role="alert" className="alert-error">{teams.error} <button onClick={teams.refresh}>Retry</button></p>}
         {notices.map((notice) => (
           <div key={`${notice.createdAt}-${notice.message}`} role="status" className="alert-success">
@@ -772,8 +775,10 @@ function App() {
           </div>
         ) : core && !teams.data && !teams.error && ['My Requests', 'My Collaborations'].includes(teams.tab) ? (
           <p role="status">Loading your teams...</p>
-        ) : core && !visibleEvents.length ? (
+        ) : sections && !visibleEvents.length ? (
           <p className="empty-text">{({
+            'My Applications': 'No applications yet. Explore events to apply.',
+            'Approved Events': 'Approved volunteer events will appear here.',
             'My Events': 'No events of your own yet. Create an event or explore other teams.',
             'Explore Events': 'No events from other organizers yet.',
             'My Collaborations': 'Teams you join will appear here.',
@@ -823,12 +828,12 @@ function App() {
                   {waitlisted && waitlistPositions[id] && (
                     <p><span>Your place:</span> #{waitlistPositions[id]} on the waitlist</p>
                   )}
-                  {isStaff(currentUser) && <TeamPanel event={ev} info={team} manage={canManage} refresh={teams.refresh} />}
+                  {(isStaff(currentUser) || volunteer) && <TeamPanel user={currentUser} event={ev} info={team} manage={canManage} refresh={teams.refresh} />}
                   {delegated && <button className="btn-dashboard btn-dashboard-edit" type="button"
                     onClick={() => editing ? setDashboardEdit(null) : startEdit(ev)}>
                     {editing ? "Cancel edit" : "Edit"}
                   </button>}
-                  {!core && String(ev.createdBy) !== currentUserId && <button
+                  {!volunteer && !core && String(ev.createdBy) !== currentUserId && <button
                     type="button"
                     className="btn-dashboard btn-dashboard-view"
                     onClick={() => updateRegistration(id, joined || waitlisted)}
@@ -1112,6 +1117,7 @@ function App() {
       case "chatbox":
         return (
           <Groups
+            teamVersion={teams.version}
             apiBase={API_BASE}
             getToken={getStoredToken}
             getErrorMessage={getErrorMessage}

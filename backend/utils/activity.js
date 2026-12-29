@@ -1,0 +1,42 @@
+﻿const mongoose = require('mongoose');
+const { notifyTeam } = require('./socketHub');
+
+const schema = new mongoose.Schema({
+  event: mongoose.ObjectId, title: String, actor: String, actorId: mongoose.ObjectId, action: String,
+  recipients: [mongoose.ObjectId], readBy: [mongoose.ObjectId], reminder: String,
+}, { timestamps: true });
+schema.index({ event: 1, createdAt: -1 });
+schema.index({ recipients: 1, createdAt: -1 });
+schema.index({ reminder: 1 }, { unique: true, sparse: true });
+const Activity = mongoose.model('Activity', schema);
+
+async function record(event, user, action, ids, reminder) {
+  const recipients = [...new Set(ids.filter(Boolean).map(String))];
+  const actor = user?.name || 'MeetSphere';
+  try {
+    await Activity.create({ event: event._id, title: event.title, actor, actorId: user?._id, action,
+      recipients, readBy: user ? [user._id] : [], reminder });
+  } catch (err) {
+    if (reminder && err.code === 11000) return;
+    throw err;
+  }
+  for (const id of recipients) notifyTeam(id, event._id, event.title + ' / ' + actor + ' / ' + action);
+}
+
+async function remind() {
+  const Event = require('../models/Event');
+  const now = new Date();
+  const items = await Event.find({ 'work.assignments.due': { $lt: now } }).select('title createdBy +work +teamRequests');
+  for (const item of items) {
+    for (const task of item.work.assignments) {
+      if (task.due >= now || !task.due || task.state === 'Completed') continue;
+      const active = item.teamRequests?.some(r => r.status === 'approved' && r.user.equals(task.assignee));
+      const key = task.id + ':' + task.due.getTime() + ':' + task.assignee;
+      if (!await Activity.exists({ reminder: key })) {
+        await record(item, null, 'Overdue task - ' + task.title, [item.createdBy, active && task.assignee], key);
+      }
+    }
+  }
+}
+
+module.exports = { record, Activity, remind };

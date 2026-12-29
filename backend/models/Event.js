@@ -37,10 +37,24 @@ const eventSchema = new mongoose.Schema(
       type: [{
         user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
         status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled', 'removed', 'left'], required: true },
-        reason: String, skills: String, decision: String, canEdit: Boolean,
+        kind: { type: String, enum: ['core', 'volunteer'], default: 'core' },
+        department: String, availability: String, contact: String, experience: String,
+        reason: String, skills: String, decision: String, canEdit: Boolean, canCoordinate: Boolean,
         requestedAt: Date, reviewedAt: Date, reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       }],
     },
+    work: {
+      type: new mongoose.Schema({
+        departments: [String],
+        assignments: [{
+          title: String, department: String, priority: String, due: Date, assignee: mongoose.ObjectId,
+          state: String, submission: String, feedback: String, hours: Number, completedAt: Date,
+        }],
+        transfer: { to: mongoose.ObjectId, offeredBy: mongoose.ObjectId, at: Date },
+      }, { _id: false }),
+      select: false, default: undefined,
+    },
+    teamVersion: { type: Number, select: false },
     // Optional seat limit for participant registrations. Staff and volunteers
     // are not counted. seatsTaken is only maintained while a capacity is set.
     capacity: { type: Number, min: 1, max: 100000, default: null },

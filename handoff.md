@@ -110,9 +110,24 @@ Chatbox fields now use contrasting text in both themes. Successful submissions s
 - Live Socket.IO alerts reach owners and applicants. Staff dashboards receive public event changes. Request status reloads on reconnect. There is no historical notification inbox. Overview queries load all events and should be paginated at scale.
 - Local Core accounts for Rahul and Priya are in ignored creds.txt. Both logins verified on port 3002. Asha sees Manage team on coding competition and Rahul sees Request to join. No live request submitted. See README for the two-profile test. Restart the standalone demo to use new seed accounts.
 - Verified 20 backend and 17 frontend tests, production build and all 6 Playwright tests, including two Core sessions editing and revoking access. Initial permission checkbox timing failure was fixed with explicit buttons. Browser tests used the isolated test database. Existing Mongoose deprecation warnings remain.
-- Next implement private event team chat, then volunteer approvals and task assignment. Ownership transfer and durable activity history are pending. Existing community groups remain separate.
+- Verified and pushed checkpoint 31a36bd to fix/socket-auth before phases 6 through 8.
+
+## Phase 6
+
+Private channels use current event membership. Team and Core chat, participant announcements, pins and unread counts added. 21 backend and 17 frontend tests passed. Private chat test covers automatic channels, closed joins, announcement write restrictions, pins, unread counts, socket eviction and denied history. Video admission still depends on Jitsi.
+
+## Phase 7
+
+Volunteer review and task APIs implemented. Work board uses a version check on every write. Verified assigned tasks, feedback, resubmission, verified hours, privacy and stale versions. Fixed an ambiguous positional update when a delegated coordinator reviewed a volunteer. The original advice test exhausted the owner AI quota, so local advice is tested as the approved coordinator. Assignments and departments live under Event.work. Existing AI plan suggestions supply task titles. Gemini matching was not tested live.
+
+## Phase 8
+
+Added ownership offer, acceptance, cancellation and admin recovery endpoints, activity storage, overdue reminders and inbox routes. 22 backend tests and 17 frontend tests pass. Production build compiles. The Core permissions and volunteer flow passed in Edge, from application to team channel access and verified hours. Browser ownership acceptance and notification history passed. Implemented independent canCoordinate permission to keep application contact information separate from ordinary editing access. Final production build passed. All 22 backend tests, 17 frontend tests and 7 browser tests passed, including permission separation, reminder deduplication, ownership acceptance and notification history. Verified JSON download from Admin on port 3001. The extra Edge session closed early after the download. Separate reruns verified the work board on 3002, application form on 3003 and participant dashboard on 3004. No development event was changed by these checks.
 
 ## Next work and known gaps
+
+- Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
+- Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.
 
 1. Deployment is on hold at the user's request. When requested, use an authorized Render service or preview and verify the intended revision, configuration, Gemini if enabled, and Jitsi. Socket.IO room eviction does not enforce membership at the meeting provider.
 

@@ -86,7 +86,35 @@ Use two independent browser profiles on port 3002 with two Core accounts, or two
 3. The owner can approve or decline with an optional reason. An admin can also review requests. Approved collaborators see the team, tasks and analytics in **My Collaborations**. The owner or admin can separately enable editing of event details or remove a collaborator.
 4. Applicants can cancel, leave or reapply. Only the latest request per person is retained. Live alerts reach the owner and applicant while connected. The dashboard reloads status on reconnect.
 
-Team approval never consumes a participant seat. Existing Core registrations remain attendance records only. Event deletion, check-in, roster access and approving another request remain limited to the owner and admins. Existing public chat groups are independent of event teams.
+Team approval never consumes a participant seat. Existing Core registrations remain attendance records only. Event deletion, check-in, roster access and approving Core requests remain limited to the owner and admins. Existing public chat groups are independent of event teams.
+
+## Event operations
+
+### Chatbox
+
+New events get three channels. Opening Chatbox provisions missing channels for older events. Community groups remain independent. Team channels derive access from the current event, so no extra group signup is needed.
+
+| Channel | Readers | Publishers |
+| --- | --- | --- |
+| Event team | Owner, admins, approved Core and volunteers | All readers |
+| Core team | Owner, admins and approved Core | All readers |
+| Announcements | Event team and registered participants | Owner, admins and approved Core |
+
+Owners and admins can pin messages. Open the channel to mark messages as read. Use Refresh to update unread counts on the group list. The existing video and AI controls are available in team chats. Jitsi has its own admission controls.
+
+### Volunteer workflow
+
+1. On port 3003, open **Explore Events**, apply and check **My Applications**. Contact details are shared with the owner, admins and authorized coordinators.
+2. On port 3002, use **Manage team** to review applications. Grant **Allow coordination** to an approved Core Member for volunteer review, departments and tasks. **Allow editing** separately grants event detail changes.
+3. Open **Open work board** and expand **Departments and new tasks**. Add departments, set a deadline and priority, and assign a task. Leave it unassigned if recruitment is still open. Accepted Event Prep suggestions can supply task titles.
+4. Volunteers open **Approved Events** and **My tasks and hours**. Start the task and submit work with hours. A coordinator can verify completion or request changes. Only verified hours count. Reassigning unfinished work clears the previous submission.
+5. The server checks overdue tasks every minute. Use the board for progress and skill suggestions. Without Gemini this uses local matching. When configured, Gemini receives task metadata and volunteer skills. It does not receive contact details through this feature. Suggestions never change assignments.
+
+### Transfers, history and notifications
+
+The owner or admin offers ownership from the work board to an approved Core Member. The recipient opens **Review ownership offer** from My Collaborations and accepts or declines. Until acceptance, the current owner stays in control. A former Core owner becomes a read-only collaborator. Admin recovery takes immediate ownership with a recorded reason, then the admin can offer ownership to a new organizer.
+
+Open Dashboard **Notifications** for the latest 100 personal updates and read status. Event activity is on the work board. Admins can view and export the platform activity log as JSON. Only activity since this feature was installed is recorded.
 
 ## Deploy on Render
 

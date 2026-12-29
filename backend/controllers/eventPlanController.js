@@ -87,7 +87,7 @@ const getPlan = async (req, res) => {
     const event = await Event.findById(req.params.eventId).select('schedule tasks createdBy');
     if (!event) return res.status(404).json({ message: 'Event not found' });
     if (req.user.role === 'core' && !canManageResource(req.user, event) &&
-        !await Event.exists({ _id: event._id, teamRequests: { $elemMatch: { user: req.user._id, status: 'approved' } } })) {
+        !await Event.exists({ _id: event._id, teamRequests: { $elemMatch: { user: req.user._id, kind: { $ne: 'volunteer' }, status: 'approved' } } })) {
       return res.status(403).json({ message: 'Join the event team to read its tasks.' });
     }
     return res.status(200).json({ schedule: event.schedule, tasks: event.tasks });

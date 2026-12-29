@@ -33,4 +33,18 @@ function notifyTeam(userId, eventId, message) {
   ioInstance?.to(userRoom(userId)).emit('teamChanged', { eventId: String(eventId), message });
 }
 
-module.exports = { publishEvent, notifyTeam, setIo, staffRoom, emitToEventStaff, emitToGroup, revokeGroupAccess, groupRoom, userRoom };
+function evict(groupId, userId) {
+  const target = ioInstance?.in(userId ? userRoom(userId) : groupRoom(groupId));
+  target?.emit('groupAccessRevoked', String(groupId));
+  target?.socketsLeave(groupRoom(groupId));
+}
+
+function disconnectUser(userId) {
+  ioInstance?.in(userRoom(userId)).disconnectSockets(true);
+}
+
+function revokeStaff(eventId, userId) {
+  ioInstance?.in(userRoom(userId)).socketsLeave(staffRoom(eventId));
+}
+
+module.exports = { revokeStaff, evict, disconnectUser, publishEvent, notifyTeam, setIo, staffRoom, emitToEventStaff, emitToGroup, revokeGroupAccess, groupRoom, userRoom };

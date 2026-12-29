@@ -4,6 +4,7 @@ module.exports = {
   USERS: {
     organizer: { name: 'Olive Organizer', email: 'organizer@e2e.test', role: 'core' },
     collaborator: { name: 'Casey Core', email: 'collaborator@e2e.test', role: 'core' },
+    volunteer: { name: 'Vera Volunteer', email: 'volunteer@e2e.test', role: 'volunteer' },
     attendee: { name: 'Alex Attendee', email: 'attendee@e2e.test', role: 'participant' },
   },
 };

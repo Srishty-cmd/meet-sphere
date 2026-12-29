@@ -51,6 +51,25 @@ function parseAttachment(req, res, next) {
   });
 }
 
+const Message = require('../models/Message');
+const { ChatRead } = require('../utils/eventChannels');
+const { emitToGroup } = require('../utils/socketHub');
+
+router.put('/:id/read', protect, loadGroup, groupMemberOnly, async (req, res) => {
+  await ChatRead.updateOne({ user: req.user._id, group: req.group._id }, { $max: { at: new Date() } }, { upsert: true });
+  res.sendStatus(204);
+});
+router.get('/:id/pins', protect, loadGroup, groupMemberOnly, async (req, res) => {
+  res.json(await Message.find({ groupId: req.group._id, pinned: true }).sort({ updatedAt: -1 }).populate('sender', 'name'));
+});
+router.patch('/:id/messages/:messageId/pin', protect, loadGroup, groupManagerOnly, async (req, res) => {
+  if (typeof req.body?.pinned !== 'boolean') return res.sendStatus(400);
+  const result = await Message.updateOne({ _id: req.params.messageId, groupId: req.group._id }, { pinned: req.body.pinned });
+  if (!result.matchedCount) return res.sendStatus(404);
+  emitToGroup(req.group.id, 'pinsChanged', req.params.messageId);
+  res.sendStatus(204);
+});
+
 router.get('/', protect, getGroups);
 router.post('/:id/ai', protect, loadGroup, groupMemberOnly, aiLimit, groupAiAssist);
 router.post('/create', protect, createGroup);

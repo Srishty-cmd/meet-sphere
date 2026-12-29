@@ -3,7 +3,9 @@ const Event = require('../models/Event');
 const User = require('../models/User');
 const { isStaff, canManageResource } = require('../utils/roles');
 const { boundedText } = require('../utils/input');
-const { notifyTeam } = require('../utils/socketHub');
+const { record } = require('../utils/activity');
+const eligible = user => isStaff(user) || user.role === 'volunteer';
+const volunteer = r => r.kind === 'volunteer';
 
 const conflict = res => res.status(409).json({ message: 'This request changed. Check the latest team status.' });
 const forbidden = res => res.status(403).json({ message: 'You cannot perform this team action.' });
@@ -11,8 +13,8 @@ const optional = (s, max) => boundedText(s, max, { allowEmpty: true });
 
 // Only the requester, owner and admin can see an application or decision.
 async function overview(req, res) {
-  if (!isStaff(req.user)) return forbidden(res);
-  const events = await Event.find().select('createdBy +teamRequests')
+  if (!eligible(req.user)) return forbidden(res);
+  const events = await Event.find().select('createdBy +teamRequests +work')
     .populate('createdBy', 'name').lean();
   await Event.populate(events, { path: 'teamRequests.user', select: 'name role' });
   const result = {};
@@ -21,12 +23,17 @@ async function overview(req, res) {
     const manage = req.user.role === 'admin' || req.user._id.equals(owner?._id);
     const rows = (event.teamRequests || []).filter(r => r.user);
     const mine = rows.find(r => req.user._id.equals(r.user._id));
+    const approved = mine?.status === 'approved' && (mine.kind || 'core') === req.user.role;
+    const coordinator = manage || (approved && req.user.role === 'core' && mine.canCoordinate);
     result[event._id] = {
+      coordinator: !!coordinator,
+      departments: event.work?.departments || [],
+      transfer: (manage || String(event.work?.transfer?.to) === req.user.id) ? event.work?.transfer : undefined,
       owner: owner?.name || 'Organizer',
       mine,
-      requests: manage ? rows.filter(r => ['pending', 'approved'].includes(r.status)) : [],
-      members: manage || mine?.status === 'approved'
-        ? rows.filter(r => r.status === 'approved' && r.user.role === 'core').map(r => r.user.name) : [],
+      requests: coordinator ? rows.filter(r => (manage || volunteer(r)) && ['pending', 'approved'].includes(r.status)) : [],
+      members: manage || approved
+        ? rows.filter(r => r.status === 'approved' && r.user.role === (r.kind || 'core')).map(r => r.user.name) : [],
     };
   }
   res.json(result);
@@ -34,8 +41,12 @@ async function overview(req, res) {
 
 async function requestAccess(req, res) {
   const user = req.user._id;
-  if (req.user.role !== 'core') return forbidden(res);
-  const { reason = '', skills = '' } = req.body || {};
+  if (!['core', 'volunteer'].includes(req.user.role)) return forbidden(res);
+  const { reason = '', skills = '', contact = '', experience = '', availability = '', department = '' } = req.body || {};
+  if (req.user.role === 'volunteer' && (!boundedText(availability, 200) || !optional(contact, 150) ||
+      !optional(experience, 500) || !optional(department, 80))) {
+    return res.status(400).json({ message: 'Add your availability and check the application fields.' });
+  }
   if (!optional(reason, 500) || !optional(skills, 200)) {
     return res.status(400).json({ message: 'Use up to 500 characters for your reason and 200 for skills.' });
   }
@@ -46,6 +57,8 @@ async function requestAccess(req, res) {
   if (prior && ['pending', 'approved'].includes(prior.status)) return conflict(res);
   const row = {
     _id: new Types.ObjectId(), user, status: 'pending', requestedAt: new Date(),
+    kind: req.user.role,
+    ...(req.user.role === 'volunteer' && { contact: contact.trim() || req.user.email, experience: experience.trim(), availability: availability.trim(), department: department.trim() }),
     reason: reason.trim(), skills: skills.trim(), canEdit: false,
   };
   // A new id on resubmission prevents an old approval acting on a new request.
@@ -53,9 +66,11 @@ async function requestAccess(req, res) {
   if (prior) filter.teamRequests = { $elemMatch: { _id: prior._id, status: prior.status } };
   else filter['teamRequests.user'] = { $ne: user };
   const change = prior ? { $set: { 'teamRequests.$': row } } : { $push: { teamRequests: row } };
+  change.$inc = { teamVersion: 1 };
   if (!(await Event.updateOne(filter, change)).matchedCount) return conflict(res);
-  notifyTeam(event.createdBy, event.id, req.user.name + ' requested to join ' + event.title + '.');
-  notifyTeam(user, event.id, 'Request sent for ' + event.title + '.');
+  const reviewers = req.user.role === 'volunteer' ? (event.teamRequests || [])
+    .filter(r => r.kind === 'core' && r.status === 'approved' && r.canCoordinate).map(r => r.user) : [];
+  await record(event, req.user, 'requested ' + req.user.role + ' access', [event.createdBy, user, ...reviewers]);
   res.status(201).json(row);
 }
 
@@ -65,44 +80,55 @@ const actions = new Map([
   ['cancel', ['pending', 'cancelled']],
   ['leave', ['approved', 'left']],
   ['remove', ['approved', 'removed']],
+  ['coordination', ['approved', 'approved']],
   ['permissions', ['approved', 'approved']],
 ]);
 
 async function transition(req, res) {
   const { id, requestId, action } = req.params;
-  if (!isStaff(req.user) || !actions.has(action)) return forbidden(res);
-  const event = await Event.findById(id).select('title createdBy +teamRequests');
+  if (!eligible(req.user) || !actions.has(action)) return forbidden(res);
+  const event = await Event.findById(id).select('title createdBy +teamRequests +work +teamVersion');
   const row = event?.teamRequests?.id(requestId);
   if (!row) return res.status(404).json({ message: 'Request not found' });
   const self = req.user._id.equals(row.user);
   const personal = action === 'cancel' || action === 'leave';
-  if (personal ? !self : (self || !canManageResource(req.user, event))) return forbidden(res);
+  const delegated = volunteer(row) && req.user.role === 'core' && event.teamRequests.some(r =>
+    r.user.equals(req.user._id) && !volunteer(r) && r.status === 'approved' && r.canCoordinate);
+  if (volunteer(row) && ['permissions', 'coordination'].includes(action)) return forbidden(res);
+  if (personal ? !self : (self || !(canManageResource(req.user, event) || delegated))) return forbidden(res);
   const [from, status] = actions.get(action);
   if (row.status !== from) return conflict(res);
-  const { decision = '', canEdit } = req.body || {};
-  if (!optional(decision, 500) || (action === 'permissions' && typeof canEdit !== 'boolean')) {
+  const { decision = '', canEdit, canCoordinate } = req.body || {};
+  if (!optional(decision, 500) || (action === 'coordination' && typeof canCoordinate !== 'boolean') || (action === 'permissions' && typeof canEdit !== 'boolean')) {
     return res.status(400).json({ message: 'Check the permission or decision (maximum 500 characters).' });
   }
-  if (status === 'approved' && !await User.exists({ _id: row.user, role: 'core' })) {
-    return res.status(409).json({ message: 'Only a current Core Member can join the team.' });
+  if (status === 'approved' && !await User.exists({ _id: row.user, role: row.kind || 'core' })) {
+    return res.status(409).json({ message: 'The applicant role has changed.' });
   }
   const fields = {
-    'teamRequests.$.status': status,
-    'teamRequests.$.canEdit': action === 'permissions' && canEdit === true,
-    'teamRequests.$.decision': action === 'reject' ? decision.trim() : '',
-    'teamRequests.$.reviewedBy': req.user._id,
-    'teamRequests.$.reviewedAt': new Date(),
+    'teamRequests.$[target].status': status,
+    'teamRequests.$[target].canEdit': action === 'permissions' ? canEdit : action === 'coordination' && !!row.canEdit,
+    'teamRequests.$[target].canCoordinate': action === 'coordination' ? canCoordinate : action === 'permissions' && !!row.canCoordinate,
+    'teamRequests.$[target].decision': action === 'reject' ? decision.trim() : '',
+    'teamRequests.$[target].reviewedBy': req.user._id,
+    'teamRequests.$[target].reviewedAt': new Date(),
   };
+  const change = { $set: fields, $inc: { teamVersion: 1 } };
+  if (['left', 'removed'].includes(status) && !volunteer(row)) {
+    if (row.user.equals(event.work?.transfer?.to)) change.$unset = { 'work.transfer': 1 };
+  }
   const result = await Event.updateOne({
+    teamVersion: event.teamVersion ?? null,
     _id: id, createdBy: event.createdBy,
     teamRequests: { $elemMatch: { _id: row._id, user: row.user, status: from } },
-  }, { $set: fields });
+  }, change, { arrayFilters: [{ 'target._id': row._id }] });
   if (!result.matchedCount) return conflict(res);
-  const outcome = action === 'permissions' ? (canEdit ? 'editing enabled' : 'editing disabled') : status;
-  const note = event.title + ' - ' + (personal ? req.user.name + ' ' : 'team access ') + outcome + '.';
-  notifyTeam(event.createdBy, id, note);
-  notifyTeam(row.user, id, note);
-  if (!self && !req.user._id.equals(event.createdBy)) notifyTeam(req.user._id, id, note);
+  if (['left', 'removed'].includes(status)) await require('../utils/eventChannels').evictEvent(id, row.user);
+  const outcome = action === 'coordination' ? (canCoordinate ? 'coordination enabled' : 'coordination disabled') :
+    action === 'permissions' ? (canEdit ? 'editing enabled' : 'editing disabled') : status;
+  const target = await User.findById(row.user).select('name');
+  const reviewers = volunteer(row) ? event.teamRequests.filter(r => r.kind === 'core' && r.status === 'approved' && r.canCoordinate).map(r => r.user) : [];
+  await record(event, req.user, personal ? outcome + ' team membership' : outcome + ' - ' + target?.name, [event.createdBy, row.user, req.user._id, ...reviewers]);
   res.json({ status });
 }
 

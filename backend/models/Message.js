@@ -6,6 +6,7 @@ const messageSchema = new mongoose.Schema({
     ref: 'Group',
     required: true,
   },
+  pinned: Boolean,
   sender: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

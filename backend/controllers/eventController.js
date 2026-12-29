@@ -1,3 +1,5 @@
+const { record } = require('../utils/activity');
+const { ensureChannels, evictEvent } = require('../utils/eventChannels');
 const Event = require('../models/Event');
 const { isStaff, canManageResource } = require('../utils/roles');
 const { boundedText } = require('../utils/input');
@@ -74,6 +76,8 @@ const createEvent = async (req, res) => {
       participants: [req.user._id],
     });
 
+    await ensureChannels(event);
+    await record(event, req.user, 'Created event', [req.user._id]);
     const [details] = await registrations.publicEvents([event]);
     publishEvent(event.id, details);
     return res.status(201).json(event);
@@ -91,7 +95,7 @@ const joinEvent = async (req, res) => {
       return res.status(404).json({ message: 'Event not found' });
     }
 
-    if (req.user.role === 'core') {
+    if (['core', 'volunteer'].includes(req.user.role)) {
       return res.status(403).json({ message: 'Request team access from the event owner instead.' });
     }
     let outcome = 'registered';
@@ -128,6 +132,7 @@ const leaveEvent = async (req, res) => {
     return res.status(409).json({ message: 'The event owner cannot leave the event.' });
   }
   await registrations.unregister(eventId, req.user._id);
+  await evictEvent(eventId, req.user._id, "announcements");
   const event = await Event.findById(eventId);
   const [details] = await registrations.publicEvents(event ? [event] : []);
   return res.json({ message: 'Left event successfully', event: details ?? null });
@@ -190,7 +195,7 @@ const getAnalytics = async (req, res) => {
     const event = await Event.findById(req.params.id);
     if (!event) return res.status(404).json({ message: 'Event not found' });
     if (!canManageResource(req.user, event) && !(req.user.role === 'core' && await Event.exists({
-      _id: event._id, teamRequests: { $elemMatch: { user: req.user._id, status: 'approved' } },
+      _id: event._id, teamRequests: { $elemMatch: { user: req.user._id, kind: { $ne: 'volunteer' }, status: 'approved' } },
     }))) {
       return res.status(403).json({ message: 'Event team access required for analytics' });
     }
@@ -279,7 +284,7 @@ const updateEvent = async (req, res) => {
 
     const owner = canManageResource(req.user, event);
     const editFilter = owner ? { createdBy: event.createdBy } : {
-      teamRequests: { $elemMatch: { user: req.user._id, status: 'approved', canEdit: true } },
+      teamRequests: { $elemMatch: { user: req.user._id, kind: { $ne: 'volunteer' }, status: 'approved', canEdit: true } },
     };
     if (!owner && !await Event.exists({ _id: id, ...editFilter })) {
       return res.status(403).json({ message: 'You need edit permission from the event owner.' });
@@ -295,6 +300,7 @@ const updateEvent = async (req, res) => {
     if (!updated) return res.status(403).json({ message: 'Event or editing access no longer available.' });
     if (capacity.present) await registrations.syncSeats(updated);
     const [details] = await registrations.publicEvents([await Event.findById(id)]);
+    await record(updated, req.user, 'Edited event details', [event.createdBy, req.user._id]);
     publishEvent(id, details);
     return res.status(200).json(details);
   } catch (error) {
@@ -316,7 +322,10 @@ const deleteEvent = async (req, res) => {
     if (!canManageResource(req.user, event)) {
       return res.status(403).json({ message: 'Only the organizer or an admin can delete this event' });
     }
-    await Event.findByIdAndDelete(id);
+    const deleted = await Event.findOneAndDelete({ _id: id, createdBy: event.createdBy });
+    if (!deleted) return res.status(409).json({ message: 'Ownership changed. Reload the event.' });
+    await evictEvent(id);
+    await record(event, req.user, 'Deleted event', [event.createdBy, req.user._id]);
     publishEvent(id);
     return res.status(200).json({ message: 'Event deleted successfully' });
   } catch (error) {
@@ -341,6 +350,7 @@ const removeParticipant = async (req, res) => {
     }
     if (event.createdBy.equals(participantId)) return res.status(409).json({ message: 'Cannot remove the owner.' });
     await registrations.unregister(eventId, participantId);
+    await evictEvent(eventId, participantId, "announcements");
     const updated = await Event.findById(eventId);
     if (!updated) return res.status(404).json({ message: 'Event not found' });
     const [details] = await registrations.publicEvents([updated]);

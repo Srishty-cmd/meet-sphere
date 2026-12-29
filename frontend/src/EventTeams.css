@@ -31,7 +31,7 @@
 }
 .event-team summary { cursor: pointer; font-weight: 650; }
 .event-team label { display: block; margin-top: 10px; font-size: .9rem; }
-.event-team input, .event-team textarea { margin-top: 5px; background: white; color: #101828; }
+.event-team input, .event-team textarea, .event-team select { margin-top: 5px; background: white; color: #101828; }
 .event-team button { margin: 8px 5px 0 0; }
 .event-team button:disabled { opacity: .65; cursor: wait; }
 .team-review { margin-top: 10px; padding-top: 10px; border-top: 1px solid #b5acd6; }

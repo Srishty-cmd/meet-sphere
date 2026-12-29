@@ -790,3 +790,103 @@ test('event team requests are private, atomic, revocable and independent from at
   assert.equal((await summary(otherOrganizer)).mine.status, 'left');
   assert.equal((await (await request(path)).json()).spotsLeft, 1);
 });
+
+test('event channels block public joins and evict a removed organizer', async t => {
+  const item = await Event.create({ title: 'Rooms', description: 'Access', date: new Date(), location: 'Lab',
+    category: 'Test', createdBy: owner._id, participants: [attendee._id],
+    teamRequests: [{ user: otherOrganizer._id, status: 'approved' }] });
+  const list = async user => (await (await request('/api/groups', { user })).json()).filter(g => g.event === item.id);
+  const rooms = await list(owner);
+  assert.equal(rooms.length, 3);
+  const [news] = await list(attendee);
+  assert.equal(news.channel, 'announcements');
+  assert.equal(news.canWrite, false);
+  const room = rooms.find(g => g.channel === 'core');
+  const path = '/api/groups/' + room._id;
+  assert.equal((await request(path + '/join', { user: attendee, method: 'POST' })).status, 404);
+  assert.equal((await request(path + '/messages', { user: attendee })).status, 403);
+  assert.equal((await request('/api/groups/' + news._id + '/messages/upload', { user: attendee, method: 'POST' })).status, 403);
+  const client = connectSocket(base, { auth: { token: token(otherOrganizer) }, transports: ['websocket'] });
+  t.after(() => client.disconnect());
+  await once(client, 'connect', { signal: AbortSignal.timeout(4000) });
+  assert.equal((await client.timeout(3000).emitWithAck('joinRoom', room._id)).ok, true);
+  const msg = await Message.create({ groupId: room._id, sender: owner._id, text: 'Private' });
+  const pin = path + '/messages/' + msg.id + '/pin';
+  assert.equal((await request(pin, { method: 'PATCH', user: owner, body: { pinned: true } })).status, 204);
+  assert.equal((await (await request(path + '/pins', { user: otherOrganizer })).json()).length, 1);
+  assert.equal((await list(otherOrganizer)).find(g => g._id === room._id).unread, 1);
+  await request(path + '/read', { method: 'PUT', user: otherOrganizer });
+  assert.equal((await list(otherOrganizer)).find(g => g._id === room._id).unread, 0);
+  const removed = await request('/api/events/' + item.id + '/requests/' + item.teamRequests[0].id + '/remove', { method: 'PATCH', user: owner });
+  assert.equal(removed.status, 200);
+  assert.equal(io.sockets.adapter.rooms.has(groupRoom(room._id)), false);
+  assert.equal((await request(path + '/messages', { user: otherOrganizer })).status, 403);
+  assert.equal((await client.timeout(3000).emitWithAck('sendMessage', { groupId: room._id, text: 'Late' })).ok, false);
+});
+
+test('approved volunteers do assigned work, reviewers verify hours, ownership requires acceptance', async () => {
+  const volunteer = await User.create({ name: 'Sia', email: 'sia@example.test', role: 'volunteer', password: 'fixture' });
+  const item = await Event.create({ title: 'Production', description: 'Set up', category: 'Demo', location: 'Stage',
+    date: new Date(), createdBy: owner._id, participants: [owner._id],
+    teamRequests: [{ user: otherOrganizer._id, kind: 'core', status: 'approved', canEdit: true }] });
+  const path = '/api/events/' + item.id;
+  const board = async (user = owner) => (await request(path + '/work', { user })).json();
+  const run = async (user, action, body = {}) => request(path + '/work/' + action,
+    { method: 'POST', user, body: { version: (await board()).version, ...body } });
+  assert.equal((await request('/api/events/join/' + item.id, { user: volunteer, method: 'POST' })).status, 403);
+  assert.equal((await run(owner, 'department', { name: 'Sound' })).status, 200);
+  const application = await request(path + '/requests', { user: volunteer, method: 'POST',
+    body: { reason: 'Ready', availability: 'Morning', skills: 'Sound', department: 'Sound' } });
+  assert.equal(application.status, 201);
+  const row = await application.json();
+  const decide = (action, user) => request(path + '/requests/' + row._id + '/' + action, { method: 'PATCH', user });
+  assert.equal((await request(path + '/work', { user: volunteer })).status, 403);
+  assert.equal((await decide('approve', otherOrganizer)).status, 403);
+  const grant = path + '/requests/' + item.teamRequests[0].id + '/coordination';
+  assert.equal((await request(grant, { user: owner, method: 'PATCH', body: { canCoordinate: true } })).status, 200);
+  assert.equal((await decide('approve', otherOrganizer)).status, 200);
+  assert.equal((await decide('permissions', owner)).status, 403);
+  const groups = await (await request('/api/groups', { user: volunteer })).json();
+  assert.deepEqual(groups.filter(g => g.event === item.id).map(g => g.channel).sort(), ['announcements', 'team']);
+  const job = { title: 'Sound check', department: 'Sound', priority: 'High', due: '2020-01-01', assignee: volunteer.id };
+  assert.equal((await run(volunteer, 'assign', job)).status, 403);
+  assert.equal((await run(owner, 'assign', job)).status, 200);
+  assert.equal((await run(owner, 'assign', { ...job, assignee: '', title: 'Spare' })).status, 200);
+  assert.equal((await board(volunteer)).tasks.length, 1);
+  const { Activity, remind } = require('../utils/activity');
+  await remind();
+  await remind();
+  assert.equal(await Activity.countDocuments({ event: item._id, reminder: { $exists: true } }), 2);
+  const taskId = (await board()).tasks[0]._id;
+  const worker = (action, data) => run(volunteer, action, { taskId, ...data });
+  assert.equal((await worker('complete')).status, 403);
+  assert.equal((await worker('start')).status, 200);
+  const submit = () => worker('submit', { hours: 2.5, submission: 'Wired desk' });
+  assert.equal((await submit()).status, 200);
+  assert.equal((await run(owner, 'revise', { taskId, feedback: 'Test microphones' })).status, 200);
+  assert.equal((await submit()).status, 200);
+  assert.equal((await run(owner, 'complete', { taskId })).status, 200);
+  assert.equal((await board(volunteer)).stats.hours, 2.5);
+  assert.equal((await run(otherOrganizer, 'advice')).status, 200);
+  assert.equal((await run(owner, 'department', { version: 0, name: 'Stale' })).status, 409);
+  assert.equal((await run(owner, 'offer', { to: otherOrganizer.id })).status, 200);
+  assert.equal((await run(volunteer, 'accept')).status, 403);
+  assert.equal((await board()).manage, true);
+  assert.equal((await run(otherOrganizer, 'accept')).status, 200);
+  assert.equal((await board(otherOrganizer)).manage, true);
+  assert.equal((await board()).manage, false);
+  assert.equal((await request(path, { user: owner, method: 'DELETE' })).status, 403);
+  assert.equal((await run(admin, 'recover', { reason: 'Organizer unavailable' })).status, 200);
+  assert.equal((await request('/api/events/activity', { user: volunteer })).status, 403);
+  assert.equal((await request('/api/events/activity', { user: admin })).status, 200);
+  const notifications = await (await request('/api/events/inbox', { user: volunteer })).json();
+  const notice = notifications.find(r => !r.read);
+  assert.ok(notice);
+  assert.equal((await request('/api/events/inbox/' + notice.id, { method: 'PATCH', user: volunteer, body: { read: true } })).status, 204);
+  assert.equal((await (await request('/api/events/inbox', { user: volunteer })).json()).find(r => r.id === notice.id).read, true);
+  const publicEvent = await (await request(path)).json();
+  assert.equal(publicEvent.work, undefined);
+  assert.equal(publicEvent.teamRequests, undefined);
+  assert.equal((await decide('remove', admin)).status, 200);
+  assert.equal((await request(path + '/work', { user: volunteer })).status, 403);
+});

@@ -118,9 +118,9 @@
 
 .group-card-actions button:hover { opacity: 0.9; }
 
-.join-chat-btn { background: #8b5cf6; color: white; }
+.join-chat-btn { background: #6335c7; color: white; }
 .leave-group-btn { background: rgba(239, 68, 68, 0.15); color: #ef4444; }
-.join-group-btn { background: #10b981; color: white; }
+.join-group-btn { background: #047857; color: white; }
 
 /* CHAT UI */
 .chat-layout { height: min(76vh, 760px); padding: 0 !important; overflow: hidden; display: flex; flex-direction: column; }
@@ -289,3 +289,7 @@
 
 .load-older-btn { align-self: center; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.5); background: transparent; color: inherit; cursor: pointer; }
 .load-older-btn:disabled { opacity: 0.6; cursor: default; }
+
+.chat-pins { padding: 12px 18px; max-height: 160px; overflow: auto; overflow-wrap: anywhere; }
+.chat-pins summary { cursor: pointer; font-weight: 600; }
+.chat-pins button { margin-left: 12px; text-decoration: underline; }

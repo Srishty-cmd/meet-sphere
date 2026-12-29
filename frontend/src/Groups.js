@@ -18,7 +18,9 @@ function reconcileMessages(history, changes) {
 
 const PAGE_SIZE = 50;
 
-function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLogin }) {
+function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLogin, teamVersion }) {
+  const [category, setCategory] = useState('all');
+  const [pins, setPins] = useState([]);
   const [groups, setGroups] = useState([]);
   const [activeGroup, setActiveGroup] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -57,6 +59,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     try {
       const res = await axios.get(`${apiBase}/api/groups`, { headers: authHeaders() });
       setGroups(res.data);
+      setActiveGroup(existing => existing?.channel ? res.data.find(g => g._id === existing._id) || null : existing);
     } catch (err) {
       setError('Could not load groups.');
     } finally {
@@ -66,7 +69,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
   useEffect(() => {
     fetchGroups();
-  }, [apiBase, getToken]);
+  }, [apiBase, getToken, teamVersion]);
 
   useEffect(() => {
     setMessageInput('');
@@ -97,12 +100,24 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         setChatStatus('connecting');
       });
 
+      const refreshPins = async () => {
+        try {
+          const res = await axios.get(apiBase + '/api/groups/' + activeGroupId + '/pins', { headers: authHeaders() });
+          if (!disposed) setPins(res.data);
+        } catch { if (!disposed) setPins([]); }
+      };
+      const markRead = () => {
+        if (!document.hidden && !disposed) Promise.resolve(axios.put(apiBase + '/api/groups/' + activeGroupId + '/read', {}, { headers: authHeaders() })).catch(() => {});
+      };
+      setPins([]);
+      socket.on('pinsChanged', refreshPins);
+      document.addEventListener('visibilitychange', markRead);
       const receive = (id, message) => {
         if (pending) pending.changes.set(id, message);
         else setMessages(prev => reconcileMessages(prev, [[id, message]]));
       };
-      socket.on('message', (msg) => receive(msg._id, msg));
-      socket.on('messageDeleted', (id) => receive(id, null));
+      socket.on('message', (msg) => { receive(msg._id, msg); markRead(); });
+      socket.on('messageDeleted', (id) => { receive(id, null); setPins(rows => rows.filter(m => m._id !== id)); });
 
       socket.on('memberRemoved', (memberId) => {
         fetchGroups();
@@ -149,6 +164,8 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
           setHasOlder(data.length > PAGE_SIZE);
           setMessages(reconcileMessages(data.slice(-PAGE_SIZE), sync.changes));
           setChatStatus('ready');
+          refreshPins();
+          markRead();
         } catch (err) {
           if (disposed || sync.request.signal.aborted) return;
           setError(getErrorMessage(err, 'Could not sync messages.'));
@@ -162,6 +179,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
 
       return () => {
         disposed = true;
+        document.removeEventListener('visibilitychange', markRead);
         pending?.request.abort();
         socket.removeAllListeners();
         socket.disconnect();
@@ -381,6 +399,13 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
     }
   };
 
+  const visible = groups.filter(g => category === 'all' || (g.channel || 'community') === category);
+  const togglePin = async (id, pinned) => {
+    try {
+      await axios.patch(apiBase + '/api/groups/' + activeGroupId + '/messages/' + id + '/pin', { pinned }, { headers: authHeaders() });
+    } catch (err) { setError(getErrorMessage(err, 'Could not update pins.')); }
+  };
+
   if (activeGroup) {
     if (showMeeting) {
       return (
@@ -403,9 +428,9 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
       <section className="groups-page chat-layout glass-card">
         <div className="chat-header">
           <div className="chat-header-info" style={{ position: 'relative' }}>
-            <button className="back-btn" onClick={() => setActiveGroup(null)}>← Back</button>
+            <button className="back-btn" onClick={() => { setActiveGroup(null); fetchGroups(); }}>← Back</button>
             <h2>{activeGroup.name}</h2>
-            <div className="members-dropdown-container">
+            {activeGroup.channel !== 'announcements' && <div className="members-dropdown-container">
               <span 
                 className="members-count-badge" 
                 style={{ cursor: 'pointer', opacity: 0.8, textDecoration: 'underline' }} 
@@ -413,13 +438,18 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
               >
                 {activeGroup.members.length} members
               </span>
-            </div>
+            </div>}
           </div>
-          <button className="jitsi-launch-btn" onClick={() => setShowMeeting(true)}>
+          {activeGroup.channel !== 'announcements' && <button className="jitsi-launch-btn" onClick={() => setShowMeeting(true)}>
             {canModerate ? '📹 Host Video Meeting' : '📹 Join Video Meeting'}
-          </button>
+          </button>}
         </div>
-        
+        {pins.length > 0 && <details className="chat-pins">
+          <summary>Pinned messages ({pins.length})</summary>
+          {pins.map(m => <p key={m._id}>{m.text || m.originalFileName}
+            {canModerate && <button onClick={() => togglePin(m._id, false)}>Unpin</button>}</p>)}
+        </details>}
+
         {chatStatus !== 'ready' && (
           <div role="status">
             {chatStatus === 'error' ? 'Chat could not sync.' : chatStatus === 'syncing' ? 'Syncing messages…' : 'Connecting to chat…'}
@@ -440,6 +470,9 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
               <div key={m._id} className={`chat-bubble ${senderId === currentId ? 'my-msg' : 'their-msg'}`}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div className="chat-bubble-sender">{m.sender?.name || 'User'}</div>
+                  {canModerate && <button onClick={() => togglePin(m._id, !pins.some(p => p._id === m._id))}>
+                    {pins.some(p => p._id === m._id) ? 'Unpin' : 'Pin'}
+                  </button>}
                   {canModerate && (
                     <button 
                       onClick={() => handleDeleteMessage(m._id)}
@@ -484,7 +517,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
                           {m.role || 'user'}
                         </span>
                       </div>
-                      {canModerate && currentId !== mId && (
+                      {canModerate && !activeGroup.channel && currentId !== mId && (
                          <button 
                            onClick={() => handleRemoveMember(mId)}
                            style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: 'none', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', fontWeight: 'bold' }}
@@ -500,7 +533,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
           </div>
         )}
 
-          <form className="chat-input-area" onSubmit={handleSendMessage}>
+          {activeGroup.canWrite === false ? <p className="chat-pins">Only organizers can publish announcements.</p> : <form className="chat-input-area" onSubmit={handleSendMessage}>
             <input type="file" ref={fileInputRef} onChange={handleFileUpload} style={{ display: 'none' }} accept="image/*,video/*,application/pdf" />
             <button type="button" className="attach-btn" aria-label="Attach file" onClick={() => fileInputRef.current.click()} disabled={uploading || chatStatus !== 'ready'}>
               {uploading ? "⏳" : "📎"}
@@ -520,7 +553,7 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
             <button type="submit" className="send-btn" aria-label="Send message" disabled={!messageInput.trim() || sending || chatStatus !== 'ready'}>
               ➤
             </button>
-          </form>
+          </form>}
       </section>
     );
   }
@@ -547,16 +580,22 @@ function Groups({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLog
         </form>
       )}
 
+      <nav className="team-tabs" aria-label="Chat categories">
+        {Object.entries({ all: 'All', community: 'Community', team: 'Event team', core: 'Core team', announcements: 'Announcements' }).map(([key, label]) =>
+          <button key={key} aria-pressed={key === category} onClick={() => setCategory(key)}>{label}</button>)}
+        <button onClick={fetchGroups}>Refresh</button>
+      </nav>
       <div className="groups-list">
-        {loading ? <div className="spinner" /> : groups.length === 0 ? <p className="empty-text">No active groups.</p> : groups.map(g => {
+        {loading ? <div className="spinner" /> : visible.length === 0 ? <p className="empty-text">No active groups.</p> : visible.map(g => {
           const currentId = currentUser.id || currentUser._id;
           const isMember = g.members.some(m => (m._id || m) === currentId);
           return (
             <div key={g._id} className="group-card glass-card">
               <h3>{g.name}</h3>
+              {g.unread > 0 && <strong>{g.unread} unread</strong>}
               <p>{g.description || 'No description provided.'}</p>
               <div className="group-card-actions">
-                {isMember ? (
+                {g.channel ? <button className="join-chat-btn" onClick={() => setActiveGroup(g)}>Open channel</button> : isMember ? (
                   <>
                     <button className="join-chat-btn" onClick={() => setActiveGroup(g)}>Join</button>
                     <button className="leave-group-btn" onClick={(e) => handleJoinLeave(e, g._id, 'leave')}>Leave</button>

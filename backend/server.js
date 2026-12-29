@@ -27,6 +27,10 @@ async function start() {
   attachChatSocket(io);
 
   await connectDB();
+  const scan = () => require('./utils/activity').remind().catch(err => console.error('Reminder check failed', err.message));
+  scan();
+  const reminderTimer = setInterval(scan, 60000);
+  reminderTimer.unref();
   server.listen(port, process.env.BIND_HOST || '0.0.0.0');
   await once(server, 'listening');
   console.log(`Server running on port ${port}`);
@@ -34,6 +38,7 @@ async function start() {
   const shutdown = async () => {
     const deadline = setTimeout(() => process.exit(1), 10000).unref();
     try {
+      clearInterval(reminderTimer);
       await io.close();
       await mongoose.disconnect();
       process.exit(0);

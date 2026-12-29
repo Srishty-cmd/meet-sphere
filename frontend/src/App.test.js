@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import axios from 'axios';
@@ -6,11 +6,36 @@ import App from './App';
 
 jest.mock('axios', () => ({
   get: jest.fn().mockResolvedValue({ data: [] }),
+  post: jest.fn(),
   request: jest.fn(),
 }));
 jest.mock('@jitsi/react-sdk', () => ({ JitsiMeeting: () => null }));
 
 afterEach(() => localStorage.clear());
+
+test('shows a newly created event on redirect without a browser reload', async () => {
+  window.history.replaceState(null, '', '/create');
+  localStorage.setItem('token', 'test-session');
+  localStorage.setItem('user', JSON.stringify({ id: 'owner', name: 'Organizer', role: 'core' }));
+  const events = [];
+  axios.get.mockImplementation(async url => ({ data: url.endsWith('/api/events') ? [...events] : [] }));
+  axios.post.mockImplementationOnce(async (url, payload) => {
+    const event = { ...payload, _id: 'new-event', createdBy: 'owner' };
+    events.push(event);
+    return { data: event };
+  });
+  const { container } = render(<BrowserRouter><App /></BrowserRouter>);
+  const form = container.querySelector('form');
+  for (const [name, value] of Object.entries({
+    title: 'Coding competition', date: '2030-01-01', time: '10:00',
+    category: 'Technology', location: 'Lab', description: 'Team coding contest',
+  })) {
+    fireEvent.change(form.elements.namedItem(name), { target: { value } });
+  }
+  fireEvent.submit(form);
+  expect(await screen.findByRole('heading', { name: 'Coding competition' }, { timeout: 3500 })).toBeVisible();
+  expect(window.location.pathname).toBe('/dashboard');
+});
 
 test('opens the login form from the landing page', async () => {
   window.history.replaceState(null, '', '/');

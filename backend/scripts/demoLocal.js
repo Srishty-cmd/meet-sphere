@@ -17,13 +17,25 @@ const Message = require('../models/Message');
 
 const backendDir = path.resolve(__dirname, '..');
 
-async function seedDemo(password) {
-  const hashed = await bcrypt.hash(password, 10);
-  const [organizer, attendee, volunteer] = await User.create([
-    { name: 'Asha Rao', email: 'organizer@example.test', role: 'core', password: hashed },
-    { name: 'Dev Shah', email: 'attendee@example.test', role: 'participant', password: hashed },
-    { name: 'Mira Sen', email: 'volunteer@example.test', role: 'volunteer', password: hashed },
-  ]);
+async function seedDemo() {
+  const localFile = path.join(backendDir, '.env.demo.local');
+  const local = existsSync(localFile) ? require('dotenv').parse(await require('node:fs/promises').readFile(localFile)) : {};
+  const accounts = [
+    { name: 'Asha Rao', email: 'organizer@example.test', role: 'core' },
+    { name: 'Dev Shah', email: 'attendee@example.test', role: 'participant' },
+    { name: 'Mira Sen', email: 'volunteer@example.test', role: 'volunteer' },
+    { name: 'Demo Admin', email: 'admin@example.test', role: 'admin' },
+  ];
+  const credentials = accounts.map(account => {
+    const key = 'DEMO_' + account.role.toUpperCase() + '_PASSWORD';
+    const configured = process.env[key] || process.env.DEMO_PASSWORD || local[key];
+    const password = configured || 'Demo-' + randomBytes(12).toString('base64url');
+    if (Buffer.byteLength(password) < 8 || Buffer.byteLength(password) > 72) throw new Error(key + ' must be 8 to 72 bytes.');
+    return { ...account, password, hint: configured ? 'configured password' : password };
+  });
+  const [organizer, , volunteer] = await User.create(await Promise.all(credentials.map(async ({ hint, ...account }) => ({
+    ...account, password: await bcrypt.hash(account.password, 10),
+  }))));
 
   const date = new Date();
   date.setDate(date.getDate() + 14);
@@ -46,7 +58,7 @@ async function seedDemo(password) {
     { groupId: group._id, sender: organizer._id, text: 'The room is booked. Please check the saved Event Prep before the rehearsal.' },
     { groupId: group._id, sender: volunteer._id, text: 'I’ll handle check-in and bring the printed agenda.' },
   ]);
-  return [organizer, attendee, volunteer];
+  return credentials;
 }
 
 async function main() {
@@ -61,8 +73,6 @@ async function main() {
   const probePort = createServer().listen(port, '127.0.0.1');
   await once(probePort, 'listening');
   await new Promise(resolve => probePort.close(resolve));
-  const password = process.env.DEMO_PASSWORD || `Demo-${randomBytes(9).toString('base64url')}!`;
-  if (Buffer.byteLength(password) < 8 || Buffer.byteLength(password) > 72) throw new Error('DEMO_PASSWORD must be 8–72 bytes.');
   const dbName = `meetsphere_demo_${randomUUID().replaceAll('-', '')}`;
   const mongoUri = `mongodb://127.0.0.1:${mongoPort}/${dbName}`;
   const uploadDir = await mkdtemp(path.join(os.tmpdir(), 'meetsphere-demo-'));
@@ -74,7 +84,7 @@ async function main() {
 
   try {
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
-    const users = await seedDemo(password);
+    const users = await seedDemo();
     const env = {
       ...process.env, NODE_ENV: 'production', MONGO_URI: mongoUri, JWT_SECRET: randomBytes(32).toString('hex'),
       GEMINI_API_KEY: '', PORT: String(port), BIND_HOST: '127.0.0.1', SERVE_FRONTEND: 'true', FRONTEND_ORIGINS: url,
@@ -98,8 +108,7 @@ async function main() {
     if (!result) return;
 
     console.log(`\nOpen ${url}/login`);
-    for (const user of users) console.log(`${user.role}: ${user.email}`);
-    console.log(process.env.DEMO_PASSWORD ? 'Password: the DEMO_PASSWORD value for this session.' : `Session-only password: ${password}`);
+    for (const user of users) console.log(user.role + ': ' + user.email + ' / ' + user.hint);
     console.log('Press Ctrl+C to stop the demo and remove this session’s test data.');
     const ended = await Promise.race([exited, stop]);
     if (Array.isArray(ended) && ended[0] !== 0) throw new Error(`Demo API exited with status ${ended[0]}.`);

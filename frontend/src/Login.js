@@ -1,3 +1,4 @@
+import { allowSignup, portalLabel, portalRole } from "./portal";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, User, Zap } from "lucide-react";
@@ -140,7 +141,7 @@ export default function Login({
         </div>
       )}
 
-      <p className="mt-6 text-center text-xs text-slate-500">
+      {allowSignup && <p className="mt-6 text-center text-xs text-slate-500">
         Don&apos;t have an account?{" "}
         {isControlled && onSwitchToRegister ? (
           <button type="button" onClick={onSwitchToRegister} className="font-medium text-violet-400 hover:text-violet-300 hover:underline">
@@ -151,7 +152,7 @@ export default function Login({
             Register here
           </Link>
         )}
-      </p>
+      </p>}
     </form>
   );
 
@@ -207,6 +208,7 @@ export default function Login({
         </label>
         <select
           id="register-role"
+          disabled={Boolean(portalRole)}
           value={registerForm.role}
           onChange={(e) => onRegisterFormChange({ ...registerForm, role: e.target.value })}
           className="w-full rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3.5 text-base text-slate-200 outline-none transition-all duration-300 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 focus:bg-slate-900/80"
@@ -286,7 +288,7 @@ export default function Login({
             <div className="relative rounded-3xl border border-white/10 bg-slate-900/60 p-8 shadow-glass backdrop-blur-xl md:p-10">
               {authMode === "login" ? (
                 <>
-                  <h2 className="text-3xl font-extrabold tracking-tight text-white font-display bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">Welcome Back</h2>
+                  <h2 className="text-3xl font-extrabold tracking-tight text-white font-display bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">{portalLabel ? portalLabel + " Login" : "Welcome Back"}</h2>
                   <p className="mt-2 text-sm leading-relaxed text-slate-400">
                     Log in to access your digital workspace, plan events, and collaborate with your team.
                   </p>

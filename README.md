@@ -12,10 +12,11 @@ npm run build
 npm run demo:local
 ```
 
-Open the URL printed in the terminal, normally `http://127.0.0.1:5055/login`. The launcher prints the session password and three seeded accounts. It binds to loopback, uses a fresh local database, and enables template-based Event Prep without a Gemini key. Stop it with Ctrl+C to clean up the session. Use `DEMO_PORT` if port 5055 is occupied or `DEMO_MONGO_PORT` if local MongoDB uses another port.
+Open the URL printed in the terminal, normally `http://127.0.0.1:5055/login`. The launcher prints four accounts with generated passwords unless configured through DEMO_PASSWORD or individual DEMO_<ROLE>_PASSWORD entries in backend/.env.demo.local (ADMIN, CORE, VOLUNTEER, PARTICIPANT). It binds to loopback, uses a fresh local database, and enables template-based Event Prep without a Gemini key. Stop it with Ctrl+C to clean up the session. Use `DEMO_PORT` if port 5055 is occupied or `DEMO_MONGO_PORT` if local MongoDB uses another port.
 
 | Sign in as | Try this |
 | --- | --- |
+| `admin@example.test` | View the roster for an event owned by another organizer. |
 | `organizer@example.test` | Open **Campus Tech Talk** on the dashboard, generate or open a linked plan in Event Prep, and check the attendee roster. |
 | `attendee@example.test` | Join **Campus Tech Talk** from the dashboard, then join **Tech Talk planning** and send the organizer a message. |
 | `volunteer@example.test` | Read the shared Event Prep plan and coordinate in the planning group. |
@@ -59,6 +60,21 @@ Use Node.js 24.x and run `npm ci` from the repository root. The root lockfile in
 3. In a second terminal, run `npm run dev:frontend` from the root and open `http://localhost:3000`.
 
 Run `npm test` from the root for the frontend tests and `npm run build` to create the production frontend in `frontend/build`. Use `npm test --workspace backend` for backend integration tests. If the bundled test MongoDB cannot run, set `TEST_MONGO_URI` to a local test database server before running the suite.
+
+## Run four role frontends locally
+
+With Node.js 24, run `npm ci` once at the repository root. Start MongoDB and run `npm run dev` once at the root for the shared API on port 5000. Keep that terminal open. Start any combination of these frontends, one per additional terminal, from the repository root.
+
+| Role | Command | Login |
+| --- | --- | --- |
+| Admin | `npm --prefix admin start` | http://localhost:3001/login |
+| Core Member | `npm --prefix core start` | http://localhost:3002/login |
+| Volunteer | `npm --prefix volunteer start` | http://localhost:3003/login |
+| Participant | `npm --prefix participant start` | http://localhost:3004/login |
+
+You can also run `npm start` inside each folder. Use localhost as shown. Separate ports keep sessions independent in the same browser. Press Ctrl+C in a terminal to stop that frontend. Port 3000 is optional.
+
+Each folder has its own entry point and launcher. The apps share React components in `frontend/src` and proxy API and Socket.IO traffic to the same local backend. The login form checks the account role and the server enforces permissions. Only volunteers and participants can sign up. Use accounts from the development database. The standalone demo on port 5055 uses a separate database.
 
 ## Deploy on Render
 

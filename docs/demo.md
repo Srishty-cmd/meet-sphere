@@ -1,6 +1,6 @@
 # MeetSphere demo and interview notes
 
-Start the [local demo](../README.md#try-the-local-demo). Open an organizer session in one browser window and an attendee session in a separate profile or private window. Use the session password printed by the launcher. All names and data are synthetic.
+Start the [local demo](../README.md#try-the-local-demo). Open an organizer session in one browser window and an attendee session in a separate profile or private window. Use the configured or printed password for each account. All names and data are synthetic.
 
 ## 90-second walkthrough
 

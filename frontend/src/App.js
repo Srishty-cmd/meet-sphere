@@ -10,6 +10,7 @@ import Profile from "./Profile";
 import CreateEvent from "./CreateEvent";
 import { CheckInPanel, TicketButton } from "./CheckIn";
 import { getErrorMessage } from "./apiErrors";
+import { allowSignup, portalLabel, portalRole } from "./portal";
 import { API_BASE } from "./config";
 import {
   authHeaders, clearSession, getStoredToken, getStoredUser, hasStoredUser, saveSession, saveUser,
@@ -73,7 +74,7 @@ function App() {
 
   useEffect(() => {
     const token = getStoredToken();
-    if (!token || hasStoredUser()) return;
+    if (!token || (!portalRole && hasStoredUser())) return;
     let cancelled = false;
     axios
       .get(`${API_BASE}/api/auth/me`, {
@@ -81,11 +82,19 @@ function App() {
       })
       .then((res) => {
         if (cancelled) return;
+        if (portalRole && res.data.role !== portalRole) {
+          clearSession();
+          setCurrentUser(null);
+          navigate("/login", { replace: true });
+          return;
+        }
         saveUser(res.data);
         setCurrentUser(res.data);
       })
       .catch(() => {
+        if (cancelled) return;
         clearSession();
+        setCurrentUser(null);
       });
     return () => {
       cancelled = true;
@@ -135,7 +144,7 @@ function App() {
   useEffect(() => {
     if (normalizePathname(location.pathname) !== "/login") return;
     const mode = searchParams.get("mode");
-    if (mode === "register") setAuthMode("register");
+    if (allowSignup && mode === "register") setAuthMode("register");
     else setAuthMode("login");
   }, [location.pathname, searchParams]);
 
@@ -143,7 +152,7 @@ function App() {
     name: "",
     email: "",
     password: "",
-    role: "volunteer",
+    role: portalRole || "volunteer",
   });
   const [registerMessage, setRegisterMessage] = useState(null);
   const [loadingRegister, setLoadingRegister] = useState(false);
@@ -297,6 +306,11 @@ function App() {
         loginForm
       );
 
+      if (portalRole && res.data.user?.role !== portalRole) {
+        setLoginMessage({ type: "error", text: "Please use a " + portalLabel + " account for this login." });
+        setLoadingLogin(false);
+        return;
+      }
       saveSession(res.data);
       if (res.data.user) setCurrentUser(res.data.user);
       setLoginMessage({ type: "success", text: "Login Successful!" });
@@ -337,7 +351,7 @@ function App() {
         name: "",
         email: "",
         password: "",
-        role: "volunteer",
+        role: portalRole || "volunteer",
       });
       setTimeout(() => {
         setAuthMode("login");

@@ -1,3 +1,4 @@
+import Overview from './Overview';
 ﻿import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bell, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
@@ -113,7 +114,6 @@ export default function AdminShell({ user, events, version, dark, toggleTheme, l
   const toggle = name => setPop(pop === name ? '' : name);
   const unread = inbox.rows.filter(i => !i.read).length;
   const selected = params.get('user');
-  const upcoming = events.filter(e => Date.parse(e.date) > Date.now()).sort((a,b) => Date.parse(a.date)-Date.parse(b.date));
   return <div className={'ms-admin' + (dark ? ' night' : '') + (compact ? ' compact' : '') + (mobile ? ' expanded' : '')}>
     {mobile && <button className="ms-shade" aria-label="Dismiss navigation" onClick={() => expand(false)}/>}
     <aside>
@@ -150,14 +150,7 @@ export default function AdminShell({ user, events, version, dark, toggleTheme, l
         </> : section === 'activity' ? <>
           <h1>Activity log</h1><section className="ms-panel"><Rows data={activity}>{activity.rows.map(r =>
             <article key={r._id}><strong>{r.title}</strong><p>{r.actor} · {r.action} · {new Date(r.createdAt).toLocaleString()}</p></article>)}</Rows></section>
-        </> : <>
-          <h1>Dashboard overview</h1><p>Welcome back, {user.name}.</p>
-          <section className="ms-panel"><h2>Upcoming events</h2>
-            {!upcoming.length && <p>No upcoming events.</p>}
-            {upcoming.slice(0,6).map(e => <article key={e._id}><Link to={eventUrl(e._id)}>{e.title}</Link>
-              <p>{new Date(e.date).toLocaleString()} · {e.location}</p></article>)}
-          </section>
-        </>}
+        </> : <Overview users={users.rows} version={version}/> }
       </main>
     </div>
   </div>;

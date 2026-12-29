@@ -970,3 +970,24 @@ test('participant agenda supports adjacent events, protects legacy bookings and 
   assert.equal(await Activity.countDocuments({ event: same._id, recipients: a._id }), 1);
   assert.deepEqual(await (await save('DELETE')).json(), []);
 });
+
+test('admin overview uses unique legacy and current participants and tracks admission dates once', async () => {
+  const url = '/api/admin/overview?days=7';
+  assert.equal((await request(url, { user: owner })).status, 403);
+  assert.equal((await request('/api/admin/overview?days=8', { user: admin })).status, 400);
+  const overview = async () => (await request(url, { user: admin })).json();
+  const before = await overview();
+  const person = await User.create({ name:'Example', email:'stats@example.test', role:'participant', password:'unused' });
+  const item = await Event.create({ title:'Admin stats', category:'Training', description:'Stats', date:new Date('2045-05-01'),
+    location:'Campus', createdBy:owner._id, teamRequests:[{ user:otherOrganizer._id, status:'pending' }], participants:[owner._id] });
+  for (let i=0;i<2;i++) assert.equal((await request('/api/events/join/' + item.id, { user:person, method:'POST' })).status, 200);
+  await User.updateOne({ _id:person._id }, { participantEvent:item._id });
+  const after = await overview();
+  assert.equal(after.totals.registrations, before.totals.registrations + 1);
+  assert.equal(after.totals.pending, before.totals.pending + 1);
+  assert.equal(after.roles.participant, before.roles.participant + 1);
+  assert.equal(after.trend.length, 7);
+  assert.equal(after.trend.at(-1).count, before.trend.at(-1).count + 1);
+  assert.equal(after.rows.find(r => r.id === item.id).registered, 1);
+  assert.equal((await (await request('/api/events/' + item.id)).json()).bookingDays, undefined);
+});

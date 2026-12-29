@@ -42,9 +42,11 @@ async function claim(event, userId, promoting = false) {
       durationMinutes: current.durationMinutes ?? null, capacity: current.capacity };
     if (promoting) filter['waitlist.0'] = userId;
     const update = { $addToSet: { participants: userId }, $pull: { waitlist: userId } };
+    // Count successful admissions once, including promotions, without storing user identities.
+    update.$inc = { ['bookingDays.' + new Date().toISOString().slice(0, 10)]: 1 };
     if (current.capacity != null) {
       filter.$expr = { $lt: ['$seatsTaken', '$capacity'] };
-      update.$inc = { seatsTaken: 1 };
+      update.$inc.seatsTaken = 1;
     }
     if ((await Event.updateOne(filter, update)).matchedCount) return 'registered';
     if (promoting) return 'changed';

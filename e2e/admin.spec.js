@@ -21,6 +21,15 @@ test('admin navigation, directory search, inbox, responsive theme and logout', a
   const nav = page.getByRole('navigation', { name:'Administration' });
   await expect(nav).toBeVisible();
   await expect(page.getByRole('heading', { name:'Dashboard overview' })).toBeVisible();
+  await expect(page.locator('.ms-stats strong')).toHaveCount(6);
+  await expect(page.locator('.ms-ring')).toContainText('5');
+  await expect(page.locator('.ms-scroll')).toContainText('Design meetup');
+  await page.getByLabel('Registration range').selectOption('7');
+  await expect(page.locator('.ms-chart svg').first()).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('overview.png') });
+  await button('Pending requests').click();
+  await expect(page.locator('#ms-events')).toContainText('No matching events');
+  await button('Reset').click();
   await button('Toggle sidebar').click();
   await expect(nav.getByText('Users')).toBeHidden();
   await button('Toggle sidebar').click();

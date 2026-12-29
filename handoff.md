@@ -151,9 +151,24 @@ Implemented multiple registrations with per-account schedule leases, atomic even
 
 Production build, 17 frontend tests and the Admin browser test passed. Existing event controls remain under Events. Users is a read-only directory pending 12C. Push each verified group of ten changes to fix/socket-auth.
 
+## Phase 12B - Admin overview, changes 11-20
+
+11. Admin-only overview endpoint with legacy roster deduplication.
+12. Daily UTC registration counters updated atomically with successful admissions.
+13. Six clickable metrics with attendance based on completed events.
+14. Registration area chart with 7, 30 and 90 day filters.
+15. User distribution ring and role totals.
+16. Event category bars.
+17. Upcoming event table with metric filters and links to event controls.
+18. Recent platform activity with a link to the existing log.
+19. Manual, socket and minute refresh, loading, retry and empty states.
+20. API and Edge regression coverage for permissions, admission counts, trends and filtering.
+
+The production build, 26 backend tests, 17 frontend tests and 9 Edge tests passed. Verified the signed-out dashboard redirect on port 3001. Older registrations have no booking timestamps. See README for count definitions. The overview reads projected records in memory and the directory loads all users. Add pagination and database aggregation for larger deployments.
+
 ## Next work and known gaps
 
-- Next implement 12B dashboard analytics. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12C user management, including role changes, account status, last-admin protection and CSV export. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

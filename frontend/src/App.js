@@ -206,7 +206,7 @@ function App() {
   // ✅ Fetch events from backend
   const [eventsVersion, setEventsVersion] = useState(0);
   useEffect(() => {
-    if (currentPage !== "dashboard" && currentPage !== "home") return;
+    if (currentPage !== "dashboard" && currentPage !== "home" && currentUser?.role !== "admin") return;
     const request = new AbortController();
     setLoadingEvents(true);
     setEventsError("");
@@ -225,7 +225,7 @@ function App() {
         setLoadingEvents(false);
       });
     return () => request.abort();
-  }, [currentPage, eventsVersion]);
+  }, [currentPage, eventsVersion, currentUser?.role]);
   const retryEvents = () => setEventsVersion((version) => version + 1);
 
   const updateRegistration = async (id, leaving) => {

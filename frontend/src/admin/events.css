@@ -1,0 +1,38 @@
+﻿.ms-events>.ms-title>a {display:flex;align-items:center;gap:8px}
+.ms-event-counts {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-top:24px}
+.ms-events .ms-event-counts button {align-items:flex-start;flex-direction:column;padding:15px 17px;border-radius:14px;color:var(--muted)}
+.ms-event-counts strong {font-size:25px;line-height:1.2;color:var(--ink)}
+.ms-events button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--paper))}
+.ms-date {display:flex;gap:6px;align-items:center;color:var(--muted);font-size:12px}
+.ms-events .ms-date input {padding:8px;width:140px}
+.ms-events .ms-directory-table td .ms-status {min-width:auto}
+.ms-events .ms-status.Cancelled {color:#ac1934;background:#ffe4ea}
+.ms-events .ms-status.Archived {color:var(--muted);background:var(--base)}
+.ms-event-drawer {width:min(610px,100%)}
+.ms-event-drawer .ms-buttons {margin:16px 0}
+.ms-event-drawer section>article {padding:12px 0;border-bottom:1px solid var(--line)}
+.ms-event-drawer section>h3 {margin:12px 0}
+.ms-event-form {display:grid;gap:13px;padding:18px 0;border-top:1px solid var(--line)}
+.ms-event-form label {display:grid;gap:6px;min-width:0;font-weight:550}
+.ms-event-form :is(input,textarea,select) {background:var(--base);color:var(--ink);font-weight:400;border:1px solid var(--line);width:100%;min-width:0}
+.ms-event-form>button {justify-self:start}
+.ms-events .ms-event-drawer .checkin-body input {width:100%}
+.ms-event-drawer .event-team {background:var(--base);color:var(--ink);border-color:var(--line)}
+.ms-event-drawer .event-team .work-modal {background:var(--paper);color:var(--ink)}
+@media(max-width:1120px){.ms-event-counts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){
+  .ms-events .ms-event-counts button{padding:11px 9px}
+  .ms-event-counts {gap:7px}
+  .ms-event-counts strong {font-size:20px}
+  .ms-events .ms-directory-table td:nth-child(2) {padding-left:4px}
+  .ms-events .ms-directory-table td:nth-child(3){display:block;grid-column:1/-1;color:var(--muted)}
+  .ms-events .ms-directory-table td:nth-child(5){grid-column:2;grid-row:2}
+  .ms-events .ms-directory-table td:nth-child(4){grid-column:1/-1}
+  .ms-events .ms-filters .ms-date{width:100%;justify-content:space-between}
+  .ms-events .ms-directory-table th:nth-child(4){display:block}
+  .ms-events .ms-directory-table th button{padding:5px 2px;gap:2px;font-size:11px}
+  .ms-event-drawer>div {padding:0 16px 32px}
+}
+
+.ms-event-drawer>div>.ms-event-name {position:static;padding:6px 0}
+.ms-event-drawer .event-team>p:first-child {display:none}

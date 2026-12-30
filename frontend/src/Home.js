@@ -3,12 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import Footer from './Footer';
 import './Home.css';
 
-function Home({ currentUser, events = [] }) {
+function Home({ currentUser, events = [], loading = false, error = '', onRetry }) {
   const navigate = useNavigate();
   const [showExploreModal, setShowExploreModal] = useState(false);
   const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
 
-  const upcomingEvent = events.length > 0 ? events[0] : null;
+  const upcomingEvent = events.reduce((next, event) => {
+    if (event.cancelledAt || event.archivedAt) return next;
+    const starts = new Date(event.date);
+    return starts >= new Date() && (!next || starts < new Date(next.date)) ? event : next;
+  }, null);
 
   return (
     <div className="home-dashboard-wrapper">
@@ -59,10 +63,16 @@ function Home({ currentUser, events = [] }) {
         <div className="futuristic-card upcoming-card">
           <div className="card-header">
             <h3><span className="icon">📅</span> Upcoming Events</h3>
-            <button className="text-btn-subtle" onClick={() => navigate('/home')}>View All →</button>
+            <button className="text-btn-subtle" onClick={() => navigate('/dashboard')}>View All →</button>
           </div>
           
-          {upcomingEvent ? (
+          {loading ? (
+            <p className="event-desc" role="status">Loading events…</p>
+          ) : error ? (
+            <div role="alert" className="alert-error">
+              {error}{onRetry && <> <button type="button" className="link-button" onClick={onRetry}>Retry</button></>}
+            </div>
+          ) : upcomingEvent ? (
             <div className="upcoming-event-item">
               <div className="event-img-placeholder">
                 <span className="hologram-icon">💠</span>
@@ -72,26 +82,13 @@ function Home({ currentUser, events = [] }) {
                 <p className="event-desc">{upcomingEvent.description || 'Join this exciting event to build innovative solutions.'}</p>
                 <div className="event-meta">
                   <span><span className="icon">🗓️</span> {new Date(upcomingEvent.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                  <span><span className="icon">🕘</span> 10:00 AM</span>
+                  <span><span className="icon">🕘</span> {new Date(upcomingEvent.date).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                   <span><span className="icon">📍</span> {upcomingEvent.location}</span>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="upcoming-event-item">
-              <div className="event-img-placeholder">
-                <span className="hologram-icon">💠</span>
-              </div>
-              <div className="event-details">
-                <h4>Hack the Future 2.0 <span className="badge-upcoming">Upcoming</span></h4>
-                <p className="event-desc">A 24-hour hackathon to build innovative solutions.</p>
-                <div className="event-meta">
-                  <span><span className="icon">🗓️</span> 25 May 2025</span>
-                  <span><span className="icon">🕘</span> 10:00 AM</span>
-                  <span><span className="icon">📍</span> Online</span>
-                </div>
-              </div>
-            </div>
+            <p className="event-desc">No upcoming events scheduled.</p>
           )}
         </div>
 
@@ -129,7 +126,11 @@ function Home({ currentUser, events = [] }) {
               <button className="explore-close-btn" onClick={() => setShowExploreModal(false)}>&times;</button>
             </div>
             <div className="explore-modal-body">
-              {events.length === 0 ? (
+              {loading ? (
+                <p role="status" style={{color: '#94a3b8', textAlign: 'center'}}>Loading events…</p>
+              ) : error ? (
+                <p role="alert" style={{color: '#fca5a5', textAlign: 'center'}}>{error}</p>
+              ) : events.length === 0 ? (
                 <p style={{color: '#94a3b8', textAlign: 'center'}}>No events available right now.</p>
               ) : (
                 events.map(ev => (

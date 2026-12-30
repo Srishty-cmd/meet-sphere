@@ -1,39 +1,45 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { SELF_ASSIGNABLE_ROLES } = require('../utils/roles');
+const { JWT_SECRET } = require('../config/env');
+const { boundedText, validEmail } = require('../utils/input');
 
-const generateToken = (userId) =>
-  jwt.sign({ id: String(userId) }, process.env.JWT_SECRET || 'dev-secret', {
+const generateToken = (user) =>
+  jwt.sign({ id: user.id, version: user.sessionVersion ?? 0 }, JWT_SECRET, {
     expiresIn: '7d',
   });
 
 const registerUser = async (req, res) => {
   try {
-    let { name, email, password, role } = req.body;
+    const { name, email, password, role = 'participant' } = req.body ?? {};
 
-    if (!name || !email || !password) {
-      return res.status(400).json({ message: 'Please provide all fields' });
+    if (!boundedText(name, 100) || !validEmail(email) || !boundedText(password, 72)) {
+      return res.status(400).json({ message: 'Provide a valid name, email and password of at most 72 characters' });
     }
-
-    email = email.toLowerCase().trim();
+    if (!SELF_ASSIGNABLE_ROLES.includes(role)) {
+      return res.status(400).json({ message: 'Sign up as a volunteer or participant' });
+    }
+    const normalizedEmail = email.toLowerCase().trim();
 
     const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
     if (!passwordRegex.test(password)) {
       return res.status(400).json({ message: 'Password must be at least 8 characters long, contain an uppercase letter, a lowercase letter, a number, and a special character.' });
     }
 
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
-      return res.status(400).json({ message: 'User already exists' });
+      return res.status(409).json({ message: 'User already exists' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password: hashedPassword,
-      role: ['core', 'volunteer', 'participant'].includes(role) ? role : 'volunteer',
+      // Core and admin roles can never be chosen at signup; an admin promotes users.
+      role,
     });
 
     return res.status(201).json({
@@ -46,6 +52,7 @@ const registerUser = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'User already exists' });
     console.error('Registration error:', error);
     return res.status(500).json({ message: 'Failed to register user' });
   }
@@ -53,15 +60,13 @@ const registerUser = async (req, res) => {
 
 const loginUser = async (req, res) => {
   try {
-    let { email, password } = req.body;
+    const { email, password } = req.body ?? {};
 
-    if (!email || !password) {
+    if (!validEmail(email) || !boundedText(password, 1024)) {
       return res.status(400).json({ message: 'Please provide email and password' });
     }
 
-    email = email.toLowerCase().trim();
-
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+suspended +sessionVersion');
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -92,11 +97,11 @@ const loginUser = async (req, res) => {
       }
 
       if (!isPasswordValid) {
-        console.warn(`Failed login attempt for email=${email}`);
         return res.status(401).json({ message: 'Invalid credentials' });
       }
 
-    const token = generateToken(user._id);
+    if (user.suspended) return res.status(403).json({ message: 'Account suspended. Contact an administrator.' });
+    const token = generateToken(user);
 
     return res.status(200).json({
       token,
@@ -126,7 +131,18 @@ const getMe = async (req, res) => {
   }
 };
 
+// Returns and clears the caller's pending notices in one atomic step.
+const takeNotices = async (req, res) => {
+  try {
+    const before = await User.findOneAndUpdate({ _id: req.user._id }, { $set: { notices: [] } }, { new: false }).select('+notices');
+    return res.status(200).json((before?.notices ?? []).map(({ message, createdAt }) => ({ message, createdAt })));
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load notices' });
+  }
+};
+
 module.exports = {
+  takeNotices,
   registerUser,
   loginUser,
   getMe,

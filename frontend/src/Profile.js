@@ -1,3 +1,4 @@
+import Certificates from './Certificates';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import './Profile.css';
@@ -28,7 +29,7 @@ function Profile({ currentUser }) {
   let badgeClass = "role-participant";
 
   if (rawRole === 'core' || rawRole === 'admin') {
-    roleDisplayName = "Core Member (Admin)";
+    roleDisplayName = rawRole === "admin" ? "Admin" : "Core Member";
     badgeClass = "role-admin";
   } else if (rawRole === 'volunteer') {
     roleDisplayName = "Volunteer";
@@ -59,6 +60,7 @@ function Profile({ currentUser }) {
           {roleDisplayName}
         </div>
 
+        <Certificates />
         <div style={{ marginTop: '20px' }}>
           <button 
             className="btn-secondary" 

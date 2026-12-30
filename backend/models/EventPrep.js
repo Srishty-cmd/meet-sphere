@@ -15,6 +15,11 @@ const eventPrepSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    source: {
+      type: String,
+      enum: ['template', 'gemini', 'unknown'],
+      default: 'unknown',
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

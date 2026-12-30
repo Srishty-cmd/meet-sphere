@@ -1,10 +1,35 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "./EventPrep.css";
+import { isStaff } from "./roles";
+import PlanAssistant from "./PlanAssistant";
+
+function recentConversation(thread) {
+  const encoder = new TextEncoder();
+  const messages = [];
+  let remaining = 56000;
+  for (const { role, content } of thread.slice(-24).reverse()) {
+    const excerpt = content.slice(0, 16000);
+    remaining -= encoder.encode(excerpt).length;
+    if (remaining < 0) break;
+    messages.unshift({ role, content: excerpt });
+  }
+  if (messages[0]?.role === 'assistant') messages.shift();
+  return messages;
+}
 
 function buildInitialUserMessage(eventName, eventDetails) {
   const details = (eventDetails || "").trim();
   return `Event name: ${eventName.trim()}\n\nOrganizer details / context:\n${details || "(none provided)"}\n\nProduce the full event prep package as specified in your system instructions.`;
+}
+
+function SourceBadge({ source }) {
+  if (source !== 'template' && source !== 'gemini') return null;
+  return (
+    <span className={`event-prep-source event-prep-source--${source}`}>
+      {source === 'template' ? 'Template' : 'Gemini'}
+    </span>
+  );
 }
 
 function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigateLogin }) {
@@ -19,51 +44,70 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
   const [demoMode, setDemoMode] = useState(false);
   const [savedPreps, setSavedPreps] = useState([]);
   const [loadingSaved, setLoadingSaved] = useState(true);
+  const [libraryError, setLibraryError] = useState(null);
+  const [libraryVersion, setLibraryVersion] = useState(0);
   const [expandedSavedId, setExpandedSavedId] = useState(null);
+  const [savedDetail, setSavedDetail] = useState(null);
+  const [detailError, setDetailError] = useState(null);
   const [linkedEventId, setLinkedEventId] = useState("");
   const [myEvents, setMyEvents] = useState([]);
+  const token = getToken();
+  const tokenPresent = Boolean(token);
+  const isCore = isStaff(currentUser);
+  const isParticipant = currentUser?.role === 'participant';
+  const canReadLibrary = isCore || currentUser?.role === 'volunteer';
 
   const authHeaders = () => {
     const token = getToken();
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
-  const loadSaved = useCallback(async () => {
-    const token = getToken();
-    if (!token) {
+  useEffect(() => {
+    if (!token || !canReadLibrary) {
       setSavedPreps([]);
       setLoadingSaved(false);
       return;
     }
-    try {
-      const res = await axios.get(`${apiBase}/api/event-prep/mine`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setSavedPreps(res.data || []);
-    } catch {
-      setSavedPreps([]);
-    } finally {
-      setLoadingSaved(false);
-    }
-  }, [apiBase, getToken]);
-
-  const loadMyEvents = useCallback(async () => {
-    const token = getToken();
-    if (!token) return;
-    try {
-      const res = await axios.get(`${apiBase}/api/events/my-events`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setMyEvents(res.data || []);
-    } catch {
-      setMyEvents([]);
-    }
-  }, [apiBase, getToken]);
+    const request = new AbortController();
+    setLoadingSaved(true);
+    setLibraryError(null);
+    axios.get(`${apiBase}/api/event-prep/mine?view=summary`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: request.signal,
+    })
+      .then(({ data }) => { if (!request.signal.aborted) setSavedPreps(data); })
+      .catch(err => {
+        if (!request.signal.aborted) setLibraryError(getErrorMessage(err, 'Could not load saved event preps.'));
+      })
+      .finally(() => { if (!request.signal.aborted) setLoadingSaved(false); });
+    return () => request.abort();
+  }, [apiBase, canReadLibrary, getErrorMessage, libraryVersion, token]);
 
   useEffect(() => {
-    loadSaved();
-    loadMyEvents();
-  }, [loadSaved, loadMyEvents]);
+    setSavedDetail(null);
+    setDetailError(null);
+    if (!token || !canReadLibrary || !expandedSavedId) return;
+    const request = new AbortController();
+    axios.get(`${apiBase}/api/event-prep/${expandedSavedId}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: request.signal,
+    })
+      .then(({ data }) => { if (!request.signal.aborted) setSavedDetail(data); })
+      .catch(err => {
+        if (!request.signal.aborted) setDetailError(getErrorMessage(err, 'Could not load this event prep.'));
+      });
+    return () => request.abort();
+  }, [apiBase, canReadLibrary, expandedSavedId, getErrorMessage, token]);
+
+  useEffect(() => {
+    if (!token || !isCore) return;
+    const request = new AbortController();
+    const eventPath = currentUser.role === 'admin' ? '/api/events' : '/api/events/my-events';
+    axios.get(`${apiBase}${eventPath}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: request.signal,
+    })
+      .then(({ data }) => { if (!request.signal.aborted) setMyEvents(data.filter(e => !e.cancelledAt && !e.archivedAt)); })
+      .catch(() => { if (!request.signal.aborted) setMyEvents([]); });
+    return () => request.abort();
+  }, [apiBase, currentUser?.role, isCore, token]);
 
   const getFullConversation = () => {
     return thread
@@ -132,7 +176,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
         {
           eventName: eventName.trim(),
           eventDetails: eventDetails,
-          messages: nextThread,
+          messages: recentConversation(nextThread),
         },
         { headers: authHeaders() }
       );
@@ -168,11 +212,12 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
           title: eventName.trim(),
           details: eventDetails,
           blueprint: fullConversation,
+          source: demoMode ? 'template' : 'gemini',
           linkedEventId: linkedEventId || undefined,
         },
         { headers: authHeaders() }
       );
-      await loadSaved();
+      setLibraryVersion(version => version + 1);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
@@ -191,16 +236,11 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
         headers: authHeaders(),
       });
       setExpandedSavedId(null);
-      await loadSaved();
+      setSavedPreps(items => items.filter(item => item._id !== id));
     } catch (err) {
       setError(getErrorMessage(err, "Delete failed."));
     }
   };
-
-  const tokenPresent = Boolean(getToken());
-  const isCore = currentUser?.role === 'core';
-  const isParticipant = currentUser?.role === 'participant';
-  const roleName = currentUser?.role || 'user';
 
   return (
     <section className="event-prep-page">
@@ -223,10 +263,8 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
       )}
 
       {demoMode && tokenPresent && (
-        <div className="alert-success event-prep-banner">
-          Demo blueprint (no API key). Add{" "}
-          <code className="event-prep-code">OPENAI_API_KEY</code> to backend{" "}
-          <code className="event-prep-code">.env</code> for live AI output.
+        <div className="alert-success event-prep-banner" role="status">
+          <strong>Template output.</strong> No Gemini key is configured on the server, so this blueprint comes from a built-in template, not a live AI model.
         </div>
       )}
 
@@ -252,6 +290,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
             type="text"
             placeholder="e.g. Spring Community Hackathon"
             value={eventName}
+            maxLength={150}
             onChange={(e) => setEventName(e.target.value)}
             disabled={!tokenPresent}
           />
@@ -260,6 +299,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
             id="prep-event-details"
             placeholder="Audience, size, theme, constraints, partners, date range…"
             value={eventDetails}
+            maxLength={6000}
             onChange={(e) => setEventDetails(e.target.value)}
             disabled={!tokenPresent}
             rows={5}
@@ -325,6 +365,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
             <textarea
               placeholder="Ask a follow-up (e.g. add a sponsor plan, tighten day-of schedule)…"
               value={chatInput}
+              maxLength={4000}
               onChange={(e) => setChatInput(e.target.value)}
               disabled={!tokenPresent || loading || thread.length === 0}
               rows={3}
@@ -346,19 +387,22 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
         <div className="alert-error event-prep-banner" style={{ margin: "20px 0" }}>
           Access Denied. Participants do not have access to the Event Prep library.
         </div>
-      ) : (
-        <div className="alert-error event-prep-banner" style={{ margin: "20px 0" }}>
-          Access Denied. As a {roleName}, you can view the saved event preps below, but only Core Team members can generate new blueprints.
-        </div>
+      ) : null}
+
+      {isCore && tokenPresent && (
+        <PlanAssistant apiBase={apiBase} events={myEvents} getToken={getToken} getErrorMessage={getErrorMessage} />
       )}
 
-      {!isParticipant && (
+      {tokenPresent && canReadLibrary && (
         <div className="event-prep-saved">
-          <h3 className="event-prep-panel-title">{!isCore ? "Saved event preps" : "Your saved event preps"}</h3>
-          {!tokenPresent ? (
-            <p className="empty-text">Log in to see saved preps.</p>
-          ) : loadingSaved ? (
-            <div className="spinner" />
+          <h3 className="event-prep-panel-title">Saved Event Prep library</h3>
+          {loadingSaved ? (
+            <p role="status">Loading saved event preps…</p>
+          ) : libraryError ? (
+            <div role="alert" className="alert-error">
+              {libraryError}{" "}
+              <button type="button" onClick={() => setLibraryVersion(version => version + 1)}>Retry</button>
+            </div>
         ) : savedPreps.length === 0 ? (
           <p className="empty-text">No saved preps yet.</p>
         ) : (
@@ -369,6 +413,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
                   <button
                     type="button"
                     className="event-prep-saved-toggle"
+                    aria-expanded={expandedSavedId === p._id}
                     onClick={() =>
                       setExpandedSavedId((id) =>
                         id === p._id ? null : p._id
@@ -377,11 +422,12 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
                   >
                     {expandedSavedId === p._id ? "▼" : "▶"}{" "}
                     <strong>{p.title}</strong>
+                    <SourceBadge source={p.source} />
                     <span className="event-prep-saved-date">
                       {new Date(p.updatedAt).toLocaleString()}
                     </span>
                   </button>
-                  {isCore && (
+                  {isCore && String(p.createdBy) === String(currentUser?.id ?? currentUser?._id) && (
                     <button
                       type="button"
                       className="event-prep-delete"
@@ -399,12 +445,17 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
                 )}
                 {expandedSavedId === p._id && (
                   <div className="event-prep-saved-body">
-                    <p className="event-prep-saved-details-label">Your notes</p>
-                    <p className="event-prep-saved-details">{p.details || "—"}</p>
-                    <p className="event-prep-saved-details-label">Blueprint</p>
-                    <div className="event-prep-msg-body event-prep-saved-blueprint">
-                      {p.blueprint}
-                    </div>
+                    {detailError ? <p role="alert">{detailError}</p> : savedDetail?._id !== p._id ? (
+                      <p role="status">Loading prep…</p>
+                    ) : (
+                      <>
+                        <p className="event-prep-saved-details-label">Source: <SourceBadge source={savedDetail.source} /></p>
+                        <p className="event-prep-saved-details-label">Organizer notes</p>
+                        <p className="event-prep-saved-details">{savedDetail.details || "—"}</p>
+                        <p className="event-prep-saved-details-label">Blueprint</p>
+                        <div className="event-prep-msg-body event-prep-saved-blueprint">{savedDetail.blueprint}</div>
+                      </>
+                    )}
                   </div>
                 )}
               </li>

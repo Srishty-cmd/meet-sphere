@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { API_BASE } from './config';
+import { isStaff } from './roles';
 import './CreateEvent.css';
 
 function getStoredToken() {
@@ -17,13 +18,15 @@ function CreateEvent({ currentUser }) {
     description: '',
     date: '',
     time: '',
+    durationMinutes: '120',
     location: '',
     category: '',
+    capacity: '',
   });
   const [loadingCreate, setLoadingCreate] = useState(false);
   const [createMessage, setCreateMessage] = useState(null);
 
-  const isCore = String(currentUser?.role || '').toLowerCase() === 'core';
+  const isCore = isStaff(currentUser);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -52,9 +55,11 @@ function CreateEvent({ currentUser }) {
       const payload = {
         title: formData.title,
         description: formData.description,
-        date: dateTimeString,
+        date: new Date(dateTimeString).toISOString(),
+        durationMinutes: Number(formData.durationMinutes),
         location: formData.location,
         category: formData.category,
+        ...(formData.capacity ? { capacity: Number(formData.capacity) } : {}),
       };
 
       await axios.post(`${API_BASE}/api/events/create`, payload, {
@@ -156,6 +161,12 @@ function CreateEvent({ currentUser }) {
           </div>
 
           <div className="form-group">
+            <label htmlFor="durationMinutes" className="field-label">Duration (minutes)</label>
+            <input id="durationMinutes" name="durationMinutes" className="field-input" type="number" min="1" max="10080"
+              value={formData.durationMinutes} onChange={handleChange} required />
+          </div>
+
+          <div className="form-group">
             <label htmlFor="location" className="field-label">Location</label>
             <div className="input-wrapper location-wrapper">
               <span className="input-icon">📍</span>
@@ -197,6 +208,25 @@ function CreateEvent({ currentUser }) {
                 value={formData.category}
                 onChange={handleChange}
                 required
+              />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="capacity" className="field-label">Participant seats (optional)</label>
+            <div className="input-wrapper">
+              <span className="input-icon">💺</span>
+              <input
+                id="capacity"
+                name="capacity"
+                type="number"
+                min="1"
+                max="100000"
+                step="1"
+                className="field-input"
+                placeholder="Leave empty for unlimited. Extra people join a waitlist."
+                value={formData.capacity}
+                onChange={handleChange}
               />
             </div>
           </div>

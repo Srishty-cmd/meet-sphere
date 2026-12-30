@@ -560,7 +560,7 @@ input:focus, textarea:focus, select:focus {
   border: none;
   border-radius: 12px;
   padding: 12px 24px;
-  background: #10b981;
+  background: #047857;
   color: #ffffff;
   font-weight: 600;
   font-size: 1rem;
@@ -568,7 +568,7 @@ input:focus, textarea:focus, select:focus {
   transition: all 0.2s ease;
   box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
 }
-.dashboard-next-step-btn:hover { background: #059669; transform: translateY(-2px); box-shadow: 0 8px 20px rgba(16, 185, 129, 0.35); }
+.dashboard-next-step-btn:hover { background: #065f46; transform: translateY(-2px); box-shadow: 0 8px 20px rgba(16, 185, 129, 0.35); }
 
 /* Badges */
 .card-badges { margin-bottom: 12px; }
@@ -625,6 +625,8 @@ body.dark-mode { background: #020617; color: #f8fafc; }
 
 .dark-mode .page-title { color: #f8fafc; }
 .dark-mode .page-subtitle { color: #94a3b8; }
+.app-shell.bg-slate-950 .page-title { color: #f8fafc; }
+.app-shell.bg-slate-950 .page-subtitle { color: #a5b4cf; }
 .dark-mode .link-button { color: #a78bfa; }
 .dark-mode .link-button:hover { color: #93c5fd; }
 .dark-mode .dashboard-next-step { background: rgba(30, 41, 59, 0.6); border-color: rgba(51, 65, 85, 0.5); }
@@ -676,4 +678,27 @@ body.dark-mode { background: #020617; color: #f8fafc; }
   margin-right: -50vw !important;
   margin-bottom: -32px !important;
   max-width: 100vw !important;
+}
+
+/* Ticket and check-in */
+.ticket-box, .checkin-panel { margin-top: 10px; }
+.ticket-body, .checkin-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ticket-code { display: block; word-break: break-all; font-size: 0.75rem; padding: 8px; border-radius: 8px; background: rgba(148, 163, 184, 0.15); }
+.ticket-hint { font-size: 0.85rem; opacity: 0.8; }
+.checkin-count { font-weight: 600; }
+.checkin-body form { display: flex; flex-direction: column; gap: 6px; }
+.calendar-link { display: inline-block; margin-top: 8px; font-size: 0.9rem; text-decoration: underline; }
+.event-stats { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
+.stat-track { height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.3); overflow: hidden; }
+.stat-fill { height: 100%; background: #7c3aed; }
+.arrivals { margin: 0; padding-left: 18px; }
+
+/* Respect the operating system's reduced-motion setting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

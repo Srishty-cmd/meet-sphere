@@ -1,0 +1,45 @@
+﻿.work-modal {
+  margin: auto;
+  width: min(1280px, 95vw);
+  max-height: 90dvh;
+  background: #f6f7fc;
+  color: #18223d;
+  padding: 0 22px 22px;
+  border: 0;
+  border-radius: 20px;
+  text-align: left;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.work-modal::backdrop { background: #090922b8; backdrop-filter: blur(4px); }
+.work-modal header, .work-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+}
+.work-modal header { position: sticky; top: 0; z-index: 2; background: inherit; }
+.work-modal h2 { font-size: 1.35rem; }
+.work-modal h3, .work-modal h4 { font-weight: 700; }
+.work-modal fieldset { min-width: 0; border: none; padding: 0; }
+.work-modal .work-stats { background: #e6e2ff; color: #342178; padding: 15px; border-radius: 12px; }
+.work-grid { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 10px; margin: 18px 0; }
+.work-grid section { min-height: 110px; padding: 10px; background: #e9eef7; border-radius: 12px; }
+.work-modal .work-entry { border: 1px solid #d3d9e9; background: #fff; border-radius: 12px; padding: 14px; margin-top: 12px; }
+.work-modal summary { cursor: pointer; font-weight: 650; }
+.work-modal form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 14px 0; }
+.work-modal label { flex: 1 1 155px; min-width: 0; display: block; font-size: .87rem; }
+.work-modal :is(input,textarea,select) { width: 100%; margin-top: 4px; padding: 9px; border: 1px solid #7986a3; }
+.work-modal.work-modal button { padding: 9px 13px; margin: 5px 4px 0 0; background: #5134bc; color: white; font-size: .87rem; cursor: pointer; }
+.work-modal .work-entry p, .work-modal .work-log li { color: inherit; margin: 8px 0; font-size: .9rem; }
+.work-modal .work-late, .work-modal [role=alert] { color: #ab162b; font-weight: bold; }
+.work-modal [role=status], .work-modal [role=alert] { position: sticky; top: 76px; background: inherit; padding: 10px; z-index: 1; }
+.work-log time { font-variant-numeric: tabular-nums; margin-right: 12px; }
+.dark-mode .work-modal { background: #14192b; color: #f2f4fa; }
+.dark-mode .work-modal .work-entry, .dark-mode .work-grid section { background: #202842; border-color: #454967; }
+.dark-mode .work-modal input, .dark-mode .work-modal textarea, .dark-mode .work-modal select { color: white; background: #14192b; }
+.dark-mode .work-modal .work-late, .dark-mode .work-modal [role=alert] { color: #ffadb6; }
+@media (max-width: 1050px) { .work-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 620px) { .work-grid { grid-template-columns: 1fr; } .work-modal { padding: 0 12px 12px; } }

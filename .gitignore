@@ -4,3 +4,9 @@ build/
 dist/
 coverage/
 .env
+.env.local
+.env.*.local
+backend/uploads/
+
+test-results/
+playwright-report/

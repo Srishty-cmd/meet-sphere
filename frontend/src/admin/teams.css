@@ -1,0 +1,33 @@
+﻿.ms-team-tabs {display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
+.ms-team-tabs button b {background:var(--base);padding:1px 6px;border-radius:8px}
+.ms-teams button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--paper))}
+.ms-teams .ms-team-line {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.2fr) minmax(105px,.7fr) 20px;
+  align-items:center;width:100%;gap:12px;text-align:left;justify-items:start;padding:16px 12px;border:none;border-radius:0;border-bottom:1px solid var(--line)}
+.ms-teams .ms-team-line span {overflow-wrap:anywhere;min-width:0}
+.ms-teams button.ms-team-line:hover,.ms-teams .ms-team-head {background:var(--base)}
+.ms-teams .ms-team-head {padding:12px;color:var(--muted);font-weight:600;font-size:12px}
+.ms-team-line small {display:block;margin-top:3px;font-size:12px;font-weight:400}
+.ms-team-line strong {font-weight:650}
+.ms-team-line .ms-status {text-transform:capitalize}
+.ms-team-line :is(.Escalated,.Needs,.Pending) {background:#fff2d6;color:#804000}
+.ms-team-line :is(.removed,.rejected,.Unavailable) {color:#9d1c37;background:#ffe8ed}
+.ms-team-line .approved {color:#065f46;background:#cbf8ec}
+.ms-team-drawer article {border-top:1px solid var(--line);padding-top:15px}
+.ms-team-drawer blockquote {padding:12px;margin:12px 0;background:var(--base);border-left:3px solid var(--accent)}
+.ms-team-drawer form,.ms-team-drawer label {display:block;margin-top:22px}
+.ms-team-drawer textarea {display:block;margin-top:8px;background:var(--base);color:var(--ink);border:1px solid var(--line)}
+.ms-team-drawer section button {margin-top:12px}
+.ms-team-drawer [role=alert] {color:#be2943}
+.ms-admin.night .ms-team-drawer [role=alert] {color:#ffadbb}
+@media(max-width:750px){
+  .ms-teams .ms-team-head {display:none}
+  .ms-teams .ms-team-line {grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:14px 0}
+  .ms-team-line span:first-child {grid-column:1/-1}
+  .ms-team-line span:nth-child(3) {grid-row:3;font-size:12px;color:var(--muted)}
+  .ms-team-line svg {justify-self:end}
+  .ms-team-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ms-team-tabs button {padding:7px;gap:5px}
+  .ms-team-tabs svg {display:none}
+}
+
+.ms-team-drawer .ms-focused {border-left:3px solid var(--accent);padding-left:14px}

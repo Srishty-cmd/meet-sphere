@@ -1,6 +1,10 @@
-import { useState, useEffect } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useAgenda, AgendaTabs, ended } from './ParticipantAgenda';
+import EventFeedback from './EventFeedback';
+import { lazy, Suspense, useState, useEffect } from "react";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
+import { Inbox } from './EventWork';
+import { useEventTeams, sectionsFor, TeamPanel, TeamTabs } from "./EventTeams";
 import Home from "./Home";
 import Landing from "./Landing";
 import Login from "./Login";
@@ -8,8 +12,16 @@ import EventPrep from "./EventPrep";
 import Groups from "./Groups";
 import Profile from "./Profile";
 import CreateEvent from "./CreateEvent";
+import { CheckInPanel, TicketButton } from "./CheckIn";
 import { getErrorMessage } from "./apiErrors";
+import { allowSignup, portalLabel, portalRole } from "./portal";
 import { API_BASE } from "./config";
+import {
+  authHeaders, clearSession, getStoredToken, getStoredUser, hasStoredUser, saveSession, saveUser,
+} from "./session";
+import { canManageResource, isStaff } from "./roles";
+
+const AdminShell = lazy(() => import('./admin/AdminShell'));
 
 const PATH_TO_PAGE = {
   "/": "landing",
@@ -25,7 +37,7 @@ const PATH_TO_PAGE = {
 function toDateInputValue(val) {
   if (!val) return "";
   const d = new Date(val);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+  return Number.isNaN(d.getTime()) ? "" : new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
 function formatEventDate(val) {
@@ -33,13 +45,7 @@ function formatEventDate(val) {
   const d = new Date(val);
   return Number.isNaN(d.getTime())
     ? String(val)
-    : d.toLocaleDateString(undefined, { dateStyle: "medium" });
-}
-
-function getStoredToken() {
-  const t = localStorage.getItem("token");
-  if (!t || t === "null" || t === "undefined") return null;
-  return t;
+    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 function normalizePathname(pathname) {
@@ -50,6 +56,8 @@ function normalizePathname(pathname) {
 
 function App() {
   const location = useLocation();
+  const [checkingAdmin, setCheckingAdmin] = useState(() => Boolean(getStoredToken() &&
+    (portalRole === 'admin' || getStoredUser()?.role === 'admin')));
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [currentPage, setCurrentPage] = useState(() => {
@@ -74,21 +82,28 @@ function App() {
 
   useEffect(() => {
     const token = getStoredToken();
-    if (!token || localStorage.getItem("user")) return;
+    if (!token || (!portalRole && hasStoredUser() && !checkingAdmin)) return;
     let cancelled = false;
     axios
       .get(`${API_BASE}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: authHeaders(token),
       })
       .then((res) => {
         if (cancelled) return;
-        localStorage.setItem("user", JSON.stringify(res.data));
+        if (portalRole && res.data.role !== portalRole) {
+          clearSession();
+          setCurrentUser(null);
+          navigate("/login", { replace: true });
+          return;
+        }
+        saveUser(res.data);
         setCurrentUser(res.data);
       })
       .catch(() => {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-      });
+        if (cancelled) return;
+        clearSession();
+        setCurrentUser(null);
+      }).finally(() => { if (!cancelled) setCheckingAdmin(false); });
     return () => {
       cancelled = true;
     };
@@ -111,7 +126,12 @@ function App() {
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [eventsError, setEventsError] = useState("");
 
+  const [attended, setAttended] = useState([]);
   const [joinedEventIds, setJoinedEventIds] = useState([]);
+  const [waitlistedEventIds, setWaitlistedEventIds] = useState([]);
+  const [waitlistPositions, setWaitlistPositions] = useState({});
+  const [notices, setNotices] = useState([]);
+  const [registrationStatus, setRegistrationStatus] = useState(null);
   const [joinMessage, setJoinMessage] = useState(null);
   const [loadingJoinId, setLoadingJoinId] = useState(null);
 
@@ -133,7 +153,7 @@ function App() {
   useEffect(() => {
     if (normalizePathname(location.pathname) !== "/login") return;
     const mode = searchParams.get("mode");
-    if (mode === "register") setAuthMode("register");
+    if (allowSignup && mode === "register") setAuthMode("register");
     else setAuthMode("login");
   }, [location.pathname, searchParams]);
 
@@ -141,7 +161,7 @@ function App() {
     name: "",
     email: "",
     password: "",
-    role: "volunteer",
+    role: portalRole || "volunteer",
   });
   const [registerMessage, setRegisterMessage] = useState(null);
   const [loadingRegister, setLoadingRegister] = useState(false);
@@ -157,15 +177,13 @@ function App() {
   const [createMessage, setCreateMessage] = useState(null);
   const [loadingCreate, setLoadingCreate] = useState(false);
 
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const raw = localStorage.getItem("user");
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState(getStoredUser);
 
+  const agenda = useAgenda(currentUser, currentPage);
+  const teams = useEventTeams(currentUser, currentPage, setEvents);
+  useEffect(() => {
+    if (currentPage === "create") teams.setTab("My Events");
+  }, [currentPage, teams.setTab]);
   const [dashboardExpandedId, setDashboardExpandedId] = useState(null);
   const [dashboardShowParticipantsId, setDashboardShowParticipantsId] = useState(null);
   const [dashboardShowVolunteersId, setDashboardShowVolunteersId] = useState(null);
@@ -173,31 +191,47 @@ function App() {
   const [dashboardEdit, setDashboardEdit] = useState(null);
   const [dashboardSaving, setDashboardSaving] = useState(false);
   const [dashboardMessage, setDashboardMessage] = useState(null);
+  const [dashboardRoster, setDashboardRoster] = useState(null);
+
+  useEffect(() => {
+    if (!dashboardEdit || !teams.data || currentUser?.role !== 'core') return;
+    const item = events.find(event => event._id === dashboardEdit._id);
+    if (item && !canManageResource(currentUser, item) && !teams.data[item._id]?.mine?.canEdit) {
+      setDashboardEdit(null);
+    }
+  }, [dashboardEdit, events, currentUser, teams.data]);
 
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
   // ✅ Fetch events from backend
+  const [eventsVersion, setEventsVersion] = useState(0);
   useEffect(() => {
+    if (currentPage !== "dashboard" && currentPage !== "home" && currentUser?.role !== "admin") return;
+    const request = new AbortController();
+    setLoadingEvents(true);
+    setEventsError("");
     axios
-      .get(`${API_BASE}/api/events`)
+      .get(`${API_BASE}/api/events`, { signal: request.signal })
       .then((res) => {
+        if (request.signal.aborted) return;
         setEvents(res.data);
         setLoadingEvents(false);
       })
       .catch((err) => {
+        if (request.signal.aborted) return;
         setEventsError(
           getErrorMessage(err, "Failed to load events. Check backend/MongoDB.")
         );
         setLoadingEvents(false);
       });
-  }, []);
+    return () => request.abort();
+  }, [currentPage, eventsVersion, currentUser?.role]);
+  const retryEvents = () => setEventsVersion((version) => version + 1);
 
-  // ✅ Join event
-  const handleJoin = async (id) => {
+  const updateRegistration = async (id, leaving) => {
     const token = getStoredToken();
     if (!token) {
-      setJoinMessage({ type: "error", text: "You must log in to join an event." });
-      setTimeout(() => setJoinMessage(null), 3500);
+      navigate('/login');
       return;
     }
 
@@ -205,38 +239,84 @@ function App() {
     setLoadingJoinId(id);
 
     try {
-      await axios.post(`${API_BASE}/api/events/join/${id}`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
+      const { data } = await axios.request({
+        url: `${API_BASE}/api/events/join/${id}`,
+        method: leaving ? 'DELETE' : 'POST',
+        headers: authHeaders(token),
       });
-      setJoinedEventIds((prev) => [...prev, id]);
-
-      // Refresh events so the dashboard participant lists update instantly
-      const evRes = await axios.get(`${API_BASE}/api/events`);
-      setEvents(evRes.data);
-
-      setJoinMessage({ type: "success", text: "Successfully joined the event!" });
+      if (token !== getStoredToken()) return;
+      const waitlisted = Boolean(data.waitlisted);
+      setJoinedEventIds((prev) => leaving || waitlisted ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
+      setWaitlistedEventIds((prev) => leaving || !waitlisted ? prev.filter((item) => item !== id) : [...new Set([...prev, id])]);
+      setWaitlistPositions((prev) => {
+        const { [id]: _removed, ...rest } = prev;
+        return waitlisted && data.waitlistPosition ? { ...rest, [id]: data.waitlistPosition } : rest;
+      });
+      setEvents((prev) => data.event
+        ? prev.map((item) => (item._id || item.id) === id ? data.event : item)
+        : prev.filter((item) => (item._id || item.id) !== id));
+      setDashboardRoster(null);
+      setDashboardShowParticipantsId(null);
+      setDashboardShowVolunteersId(null);
+      setDashboardShowCoreId(null);
+      setJoinMessage({ type: "success", text: data.message });
     } catch (err) {
-      setJoinMessage({ type: "error", text: getErrorMessage(err, "Failed to join event.") });
+      if (token === getStoredToken()) {
+        setJoinMessage({ type: "error", text: getErrorMessage(err, "Could not update registration.") });
+      }
     } finally {
       setLoadingJoinId(null);
-      setTimeout(() => setJoinMessage(null), 3500);
     }
   };
 
   // ✅ Fetch joined events to persist state
   useEffect(() => {
     if (!currentUser) {
+      setAttended([]);
       setJoinedEventIds([]);
+      setWaitlistedEventIds([]);
+      setWaitlistPositions({});
+      setNotices([]);
+      setRegistrationStatus(null);
+      setJoinMessage(null);
       return;
     }
     const token = getStoredToken();
     if (!token) return;
+    const request = new AbortController();
+    setRegistrationStatus('loading');
     axios
       .get(`${API_BASE}/api/events/joined-events`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: authHeaders(token), signal: request.signal,
       })
-      .then((res) => setJoinedEventIds(res.data.map(e => e._id || e.id)))
-      .catch((err) => console.log("Failed to fetch joined events", err));
+      .then((res) => {
+        if (request.signal.aborted) return;
+        setAttended(res.data.filter(e => e.checkedIn).map(e => e._id));
+        setJoinedEventIds(res.data.filter(e => !e.waitlisted).map(e => e._id || e.id));
+        setWaitlistedEventIds(res.data.filter(e => e.waitlisted).map(e => e._id || e.id));
+        setWaitlistPositions(Object.fromEntries(res.data.filter(e => e.waitlisted).map(e => [e._id || e.id, e.waitlistPosition])));
+        setRegistrationStatus('ready');
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setRegistrationStatus('error');
+      });
+    return () => request.abort();
+  }, [currentUser, currentPage, teams.version]);
+
+  // One-time messages such as a waitlist promotion.
+  useEffect(() => {
+    if (!currentUser) return;
+    const token = getStoredToken();
+    if (!token) return;
+    const request = new AbortController();
+    axios
+      .get(`${API_BASE}/api/auth/notices`, { headers: authHeaders(token), signal: request.signal })
+      .then((res) => { if (request.signal.aborted || !Array.isArray(res.data)) return;
+        const messages = res.data.filter((notice) => typeof notice?.message === "string");
+        if (messages.length) setNotices(messages);
+      })
+      .catch(() => {});
+    return () => request.abort();
   }, [currentUser]);
 
   // ✅ LOGIN HANDLER (REAL BACKEND)
@@ -251,15 +331,17 @@ function App() {
         loginForm
       );
 
-      localStorage.setItem("token", res.data.token);
-      if (res.data.user) {
-        localStorage.setItem("user", JSON.stringify(res.data.user));
-        setCurrentUser(res.data.user);
+      if (portalRole && res.data.user?.role !== portalRole) {
+        setLoginMessage({ type: "error", text: "Please use a " + portalLabel + " account for this login." });
+        setLoadingLogin(false);
+        return;
       }
+      saveSession(res.data);
+      if (res.data.user) setCurrentUser(res.data.user);
       setLoginMessage({ type: "success", text: "Login Successful!" });
 
       setTimeout(() => {
-        navigate("/home");
+        navigate(res.data.user?.role === "admin" ? "/dashboard" : "/home");
         setLoadingLogin(false);
       }, 800);
     } catch (err) {
@@ -294,7 +376,7 @@ function App() {
         name: "",
         email: "",
         password: "",
-        role: "volunteer",
+        role: portalRole || "volunteer",
       });
       setTimeout(() => {
         setAuthMode("login");
@@ -329,9 +411,7 @@ function App() {
         `${API_BASE}/api/events/create`,
         createForm,
         {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: authHeaders(token),
         }
       );
 
@@ -360,50 +440,9 @@ function App() {
 
   // ✅ UI COMPONENTS
 
-  const renderEvents = () => {
-    if (loadingEvents) return <div className="spinner"></div>;
-    if (eventsError) return <div className="alert-error">{eventsError}</div>;
-
-    return (
-      <div className="event-grid">
-        {joinMessage && (
-          <div className={`alert-${joinMessage.type}`} style={{ gridColumn: "1 / -1" }}>
-            {joinMessage.text}
-          </div>
-        )}
-        {events.map((e) => (
-          <div key={e._id || e.id} className="event-card">
-            <h3>{e.title}</h3>
-            <div className="card-badges">
-              <span className={`badge badge-${e.category ? e.category.toLowerCase().replace(/\s+/g, '-') : 'other'}`}>
-                {e.category || 'Other'}
-              </span>
-            </div>
-            <p>
-              <span>Date:</span> {e.date}
-            </p>
-            <p>
-              <span>Location:</span> {e.location}
-            </p>
-            <button
-              onClick={() => handleJoin(e._id || e.id)}
-              disabled={loadingJoinId === (e._id || e.id) || joinedEventIds.includes(e._id || e.id)}
-            >
-              {loadingJoinId === (e._id || e.id)
-                ? "Joining..."
-                : joinedEventIds.includes(e._id || e.id)
-                  ? "Joined"
-                  : "Join"}
-            </button>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
   const renderHome = () => (
     <section className="page-section home-page-container">
-      <Home currentUser={currentUser} events={events} />
+      <Home currentUser={currentUser} events={events} loading={loadingEvents} error={eventsError} onRetry={retryEvents} />
     </section>
   );
 
@@ -450,7 +489,7 @@ function App() {
       );
     }
 
-    if (currentUser?.role !== "core") {
+    if (!isStaff(currentUser)) {
       return (
         <section className="page-section narrow">
           <h2 className="page-title">Create Event</h2>
@@ -546,15 +585,24 @@ function App() {
   };
 
   const renderDashboard = () => {
-    const currentUserId = currentUser?.id;
+    const currentUserId = currentUser?.id || currentUser?._id;
+    const core = currentUser?.role === 'core';
+    const volunteer = currentUser?.role === "volunteer";
+    const sections = (volunteer || core) && sectionsFor(events, currentUser, teams.data);
+    const participant = currentUser?.role === 'participant';
+    const schedule = participant && agenda.sections(events, joinedEventIds, waitlistedEventIds);
+    const visibleEvents = sections ? sections[teams.tab] : participant ? schedule[agenda.tab] : events;
 
-    const isOwner = (ev) => {
-      const creatorId = ev.createdBy?._id ?? ev.createdBy;
-      return Boolean(
-        currentUserId &&
-        creatorId &&
-        String(currentUserId) === String(creatorId)
-      );
+    const loadRoster = async (id) => {
+      setDashboardRoster(null);
+      try {
+        const { data } = await axios.get(`${API_BASE}/api/events/${id}/roster`, {
+          headers: authHeaders(),
+        });
+        setDashboardRoster({ id, members: data });
+      } catch (err) {
+        setDashboardMessage({ type: "error", text: getErrorMessage(err, "Could not load the roster.") });
+      }
     };
 
     const toggleExpand = (ev) => {
@@ -569,6 +617,7 @@ function App() {
 
     const toggleParticipants = (ev) => {
       const id = ev._id || ev.id;
+      if (dashboardShowParticipantsId !== id) loadRoster(id);
       setDashboardShowParticipantsId((prev) => (prev === id ? null : id));
       setDashboardShowVolunteersId(null);
       setDashboardShowCoreId(null);
@@ -579,6 +628,7 @@ function App() {
 
     const toggleVolunteers = (ev) => {
       const id = ev._id || ev.id;
+      if (dashboardShowVolunteersId !== id) loadRoster(id);
       setDashboardShowVolunteersId((prev) => (prev === id ? null : id));
       setDashboardShowParticipantsId(null);
       setDashboardShowCoreId(null);
@@ -589,6 +639,7 @@ function App() {
 
     const toggleCore = (ev) => {
       const id = ev._id || ev.id;
+      if (dashboardShowCoreId !== id) loadRoster(id);
       setDashboardShowCoreId((prev) => (prev === id ? null : id));
       setDashboardShowParticipantsId(null);
       setDashboardShowVolunteersId(null);
@@ -603,10 +654,12 @@ function App() {
       if (!auth) return;
       try {
         const res = await axios.delete(`${API_BASE}/api/events/${eventId}/participants/${participantId}`, {
-          headers: { Authorization: `Bearer ${auth}` },
+          headers: authHeaders(auth),
         });
 
-        setEvents(prev => prev.map(e => (e._id || e.id) === eventId ? res.data : e));
+        const { participants, ...event } = res.data;
+        setDashboardRoster({ id: eventId, members: participants });
+        setEvents(prev => prev.map(item => item._id === eventId ? event : item));
         setDashboardMessage({ type: "success", text: "Participant removed." });
       } catch (err) {
         setDashboardMessage({ type: "error", text: getErrorMessage(err, "Failed to remove participant.") });
@@ -621,8 +674,10 @@ function App() {
         title: ev.title,
         description: ev.description || "",
         date: toDateInputValue(ev.date),
+        durationMinutes: ev.durationMinutes ?? ((Date.parse(ev.endsAt) - Date.parse(ev.date)) / 60000 || 120),
         location: ev.location || "",
         category: ev.category || "",
+        capacity: ev.capacity ?? "",
       });
       setDashboardMessage(null);
     };
@@ -639,8 +694,15 @@ function App() {
       setDashboardMessage(null);
       try {
         const { _id, ...body } = dashboardEdit;
+        const original = events.find(event => event._id === _id);
+        // A title edit must not reset the existing event time to midnight.
+        if (original && body.date === toDateInputValue(original.date)) delete body.date;
+        else body.date = new Date(body.date).toISOString();
+        body.durationMinutes = Number(body.durationMinutes);
+        if (original && body.durationMinutes === (original.durationMinutes ?? (Date.parse(original.endsAt) - Date.parse(original.date)) / 60000)) delete body.durationMinutes;
+        if (original && String(body.capacity) === String(original.capacity ?? '')) delete body.capacity;
         await axios.put(`${API_BASE}/api/events/${_id}`, body, {
-          headers: { Authorization: `Bearer ${auth}` },
+          headers: authHeaders(auth),
         });
         const res = await axios.get(`${API_BASE}/api/events`);
         setEvents(res.data);
@@ -666,7 +728,7 @@ function App() {
       }
       try {
         await axios.delete(`${API_BASE}/api/events/${id}`, {
-          headers: { Authorization: `Bearer ${auth}` },
+          headers: authHeaders(auth),
         });
         const res = await axios.get(`${API_BASE}/api/events`);
         setEvents(res.data);
@@ -684,7 +746,7 @@ function App() {
     return (
       <section className="page-section">
         <h2 className="page-title">Dashboard</h2>
-        <div className="dashboard-next-step">
+        {!participant && <div className="dashboard-next-step">
           <p>
             Plan your event with the AI assistant — timelines, requirements, and
             saved prep in one place.
@@ -696,12 +758,23 @@ function App() {
           >
             Go to Event Prep
           </button>
-        </div>
+        </div>}
         <p className="page-subtitle">
-          Browse every event in one place. Click <strong>View details</strong> to
-          see the full description. If you created an event, use{" "}
-          <strong>Edit</strong> to update it and save.
+          {core ? "Manage requests on your events or explore other teams to offer your help."
+            : "Choose View details to see the full description and schedule."}
         </p>
+        {currentUser && <Inbox key={currentUserId} user={currentUser} version={teams.version} />}
+        {participant && <AgendaTabs agenda={agenda} sections={schedule} />}
+        {sections && <TeamTabs sections={sections} teams={teams} />}
+        {teams.error && <p role="alert" className="alert-error">{teams.error} <button onClick={teams.refresh}>Retry</button></p>}
+        {notices.map((notice) => (
+          <div key={`${notice.createdAt}-${notice.message}`} role="status" className="alert-success">
+            {notice.message}{" "}
+            <button type="button" className="link-button" onClick={() => setNotices((items) => items.filter((item) => item !== notice))}>Dismiss</button>
+          </div>
+        ))}
+        {joinMessage && <div role={joinMessage.type === 'error' ? 'alert' : 'status'} className={`alert-${joinMessage.type}`}>{joinMessage.text}</div>}
+        {registrationStatus === 'error' && <p role="alert">Registrations could not be loaded. Refresh the dashboard to try again.</p>}
         {dashboardMessage && (
           <div
             className={`alert-${dashboardMessage.type}`}
@@ -713,25 +786,46 @@ function App() {
         {loadingEvents ? (
           <div className="spinner"></div>
         ) : eventsError ? (
-          <div className="alert-error">{eventsError}</div>
+          <div role="alert" className="alert-error">
+            {eventsError}{" "}
+            <button type="button" className="link-button" onClick={retryEvents}>Retry</button>
+          </div>
+        ) : core && !teams.data && !teams.error && ['My Requests', 'My Collaborations'].includes(teams.tab) ? (
+          <p role="status">Loading your teams...</p>
+        ) : participant && !visibleEvents.length ? (
+          <p className="empty-text">{{'My calendar': 'Join an event to see your schedule here.', Saved: 'Save an event to find it here.', History: 'Completed registrations will appear here.'}[agenda.tab] || 'No events yet.'}</p>
+        ) : sections && !visibleEvents.length ? (
+          <p className="empty-text">{({
+            'My Applications': 'No applications yet. Explore events to apply.',
+            'Approved Events': 'Approved volunteer events will appear here.',
+            'My Events': 'No events of your own yet. Create an event or explore other teams.',
+            'Explore Events': 'No events from other organizers yet.',
+            'My Collaborations': 'Teams you join will appear here.',
+            'My Requests': 'You have not requested to join a team yet.',
+          })[teams.tab]}</p>
         ) : events.length === 0 ? (
           <p className="empty-text">No events yet. Create one from Create.</p>
         ) : (
           <div className="event-grid">
-            {events.map((ev) => {
+            {visibleEvents.map((ev) => {
               const id = ev._id || ev.id;
               const expanded = dashboardExpandedId === id;
               const showingParticipants = dashboardShowParticipantsId === id;
               const showingVolunteers = dashboardShowVolunteersId === id;
               const showingCore = dashboardShowCoreId === id;
-              const editing =
-                dashboardEdit && String(dashboardEdit._id) === String(id);
-              const owner = isOwner(ev);
-              const isCore = currentUser?.role === "core";
+              const closed = ev.cancelledAt || ev.archivedAt;
+              const canManage = !closed && canManageResource(currentUser, ev);
+              const team = teams.data?.[id];
+              const delegated = !closed && core && team?.mine?.status === 'approved' && team.mine.canEdit;
+              const editing = (canManage || delegated) && dashboardEdit && String(dashboardEdit._id) === String(id);
+              const joined = joinedEventIds.includes(id);
+              const waitlisted = waitlistedEventIds.includes(id);
+              const full = ev.spotsLeft === 0;
 
               return (
                 <div key={id} className="event-card dashboard-event-card">
                   <h3>{ev.title}</h3>
+                  {closed && <p><strong>{ev.cancelledAt ? "Cancelled" : "Archived"}</strong></p>}
                   <div className="card-badges">
                     <span
                       className={`badge badge-${ev.category
@@ -743,12 +837,49 @@ function App() {
                     </span>
                   </div>
                   <p>
-                    <span>Date:</span> {formatEventDate(ev.date)}
+                    <span>Date:</span> {formatEventDate(ev.date)}{ev.endsAt && " to " + formatEventDate(ev.endsAt)}
                   </p>
                   <p>
                     <span>Location:</span> {ev.location}
                   </p>
-                  {isCore && (
+                  <p><span>Attendees:</span> {ev.participantCount ?? 0}</p>
+                  {ev.capacity != null && (
+                    <p><span>Seats:</span> {full ? 'Full' : `${ev.spotsLeft} of ${ev.capacity} left`}{ev.waitlistCount > 0 && ` · ${ev.waitlistCount} on waitlist`}</p>
+                  )}
+                  {!closed && waitlisted && waitlistPositions[id] && (
+                    <p><span>Your place:</span> #{waitlistPositions[id]} on the waitlist</p>
+                  )}
+                  {!closed && (isStaff(currentUser) || volunteer) && <TeamPanel user={currentUser} event={ev} info={team} manage={canManage} refresh={teams.refresh} />}
+                  {!ev.cancelledAt && Date.parse(ev.endsAt) <= Date.now() && (canManageResource(currentUser, ev) || (currentUser?.role === 'participant' && attended.includes(id))) &&
+                    <EventFeedback key={currentUserId} id={id} manage={canManage} />}
+                  {delegated && <button className="btn-dashboard btn-dashboard-edit" type="button"
+                    onClick={() => editing ? setDashboardEdit(null) : startEdit(ev)}>
+                    {editing ? "Cancel edit" : "Edit"}
+                  </button>}
+                  {participant && <>
+                    {joined && !ev.cancelledAt && <p>{attended.includes(id) ? 'Checked in' : ended(ev) ? 'Not checked in' : 'Registered'}</p>}
+                    {(!ended(ev) || agenda.saved?.includes(id)) &&
+                      <button type="button" className="btn-dashboard btn-dashboard-edit" disabled={!agenda.saved || agenda.busy}
+                        onClick={() => agenda.toggle(id)}>{agenda.saved?.includes(id) ? 'Remove from saved' : 'Save event'}</button>}
+                  </>}
+                  {!ended(ev) && !volunteer && !core && String(ev.createdBy) !== currentUserId && <button
+                    type="button"
+                    className="btn-dashboard btn-dashboard-view"
+                    onClick={() => updateRegistration(id, joined || waitlisted)}
+                    disabled={Boolean(loadingJoinId) || Boolean(currentUser && registrationStatus !== 'ready')}
+                  >
+                    {loadingJoinId === id ? 'Saving…' : joined ? 'Leave event' : waitlisted ? 'Leave waitlist' : full ? 'Join waitlist' : 'Join event'}
+                  </button>}
+                  {!ended(ev) && (joined || waitlisted) && (
+                    <a className="calendar-link" href={`${API_BASE}/api/events/${id}/calendar.ics`} download>Add to calendar</a>
+                  )}
+                  {!ended(ev) && joined && ev.participantCount != null && currentUser?.role === 'participant' && (
+                    <TicketButton apiBase={API_BASE} eventId={id} getToken={getStoredToken} getErrorMessage={getErrorMessage} />
+                  )}
+                  {canManage && (
+                    <CheckInPanel apiBase={API_BASE} eventId={id} getToken={getStoredToken} getErrorMessage={getErrorMessage} />
+                  )}
+                  {canManage && (
                     <div className="dashboard-actions">
                       <button
                         type="button"
@@ -779,7 +910,7 @@ function App() {
                         onClick={() => toggleCore(ev)}
                         style={{ backgroundColor: showingCore ? '#cbd5e1' : '#8b5cf6', color: showingCore ? '#1e293b' : 'white' }}
                       >
-                        {showingCore ? "Hide Core" : "View Core"}
+                        {showingCore ? "Hide Core registrations" : "Core registrations"}
                       </button>
                       <button
                         type="button"
@@ -800,7 +931,7 @@ function App() {
                     </div>
                   )}
 
-                  {!isCore && (
+                  {!canManage && (
                     <div className="dashboard-actions">
                       <button
                         type="button"
@@ -809,37 +940,13 @@ function App() {
                       >
                         {expanded ? "Hide details" : "View details"}
                       </button>
-                      <button
-                        type="button"
-                        className="btn-dashboard btn-dashboard-view"
-                        onClick={() => toggleParticipants(ev)}
-                        style={{ backgroundColor: showingParticipants ? '#cbd5e1' : '#f97316', color: showingParticipants ? '#1e293b' : 'white' }}
-                      >
-                        {showingParticipants ? "Hide Participants" : "View Participants"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-dashboard btn-dashboard-view"
-                        onClick={() => toggleVolunteers(ev)}
-                        style={{ backgroundColor: showingVolunteers ? '#cbd5e1' : '#10b981', color: showingVolunteers ? '#1e293b' : 'white' }}
-                      >
-                        {showingVolunteers ? "Hide Volunteers" : "View Volunteers"}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-dashboard btn-dashboard-view"
-                        onClick={() => toggleCore(ev)}
-                        style={{ backgroundColor: showingCore ? '#cbd5e1' : '#8b5cf6', color: showingCore ? '#1e293b' : 'white' }}
-                      >
-                        {showingCore ? "Hide Core" : "View Core"}
-                      </button>
                     </div>
                   )}
 
-                  {(showingParticipants || showingVolunteers || showingCore) && !editing && (
+                  {canManage && dashboardRoster?.id === id && (showingParticipants || showingVolunteers || showingCore) && !editing && (
                     <div className="dashboard-detail">
                       {(() => {
-                        const filteredList = ev.participants ? ev.participants.filter(p => {
+                        const filteredList = dashboardRoster.members.filter(p => {
                           // Catch cases where role is exactly missing and normalize casing
                           const rawRole = p.role ? String(p.role).toLowerCase() : '';
 
@@ -853,11 +960,11 @@ function App() {
                             return rawRole === 'participant' || (rawRole !== 'core' && rawRole !== 'volunteer');
                           }
                           return false;
-                        }) : [];
+                        });
 
                         let titleLabel = "Participants";
                         if (showingVolunteers) titleLabel = "Volunteers";
-                        if (showingCore) titleLabel = "Core Members";
+                        if (showingCore) titleLabel = "Core registrations (attendance only)";
 
                         return (
                           <>
@@ -875,7 +982,7 @@ function App() {
                                         <span style={{ fontWeight: '600', color: '#1e293b', display: 'block' }}>{p.name || 'Unknown User'} {isMe && '(You)'}</span>
                                         <span style={{ fontSize: '12px', color: '#64748b' }}>{p.email || 'No email provided'} &bull; {p.role || 'user'}</span>
                                       </div>
-                                      {isCore && !isMe && (
+                                      {!isMe && String(ev.createdBy) !== String(pId) && (
                                         <button
                                           onClick={() => handleDashboardRemoveParticipant(id, pId)}
                                           style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: 'none', padding: '6px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer', fontWeight: 'bold' }}
@@ -903,6 +1010,16 @@ function App() {
                       <p className="dashboard-detail-meta">
                         <span>Category:</span> {ev.category}
                       </p>
+                      {ev.schedule?.length > 0 && (
+                        <div className="dashboard-schedule">
+                          <p className="dashboard-detail-meta"><span>Schedule:</span></p>
+                          <ul>
+                            {ev.schedule.map((slot, index) => (
+                              <li key={`${slot.time}-${index}`}><strong>{slot.time}</strong> {slot.title}{slot.notes && ` — ${slot.notes}`}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -938,7 +1055,7 @@ function App() {
                       <label htmlFor={`dash-date-${id}`}>Date</label>
                       <input
                         id={`dash-date-${id}`}
-                        type="date"
+                        type="datetime-local"
                         value={dashboardEdit.date}
                         onChange={(e) =>
                           setDashboardEdit({
@@ -948,6 +1065,10 @@ function App() {
                         }
                         required
                       />
+                      <label htmlFor={`dash-duration-${id}`}>Duration (minutes)</label>
+                      <input id={`dash-duration-${id}`} type="number" min="1" max="10080" required
+                        value={dashboardEdit.durationMinutes}
+                        onChange={e => setDashboardEdit({ ...dashboardEdit, durationMinutes: e.target.value })} />
                       <label htmlFor={`dash-loc-${id}`}>Location</label>
                       <input
                         id={`dash-loc-${id}`}
@@ -971,6 +1092,18 @@ function App() {
                           })
                         }
                         required
+                      />
+                      <label htmlFor={`dash-cap-${id}`}>Participant seats (empty = unlimited)</label>
+                      <input
+                        id={`dash-cap-${id}`}
+                        type="number"
+                        min="1"
+                        max="100000"
+                        step="1"
+                        value={dashboardEdit.capacity ?? ""}
+                        onChange={(e) =>
+                          setDashboardEdit({ ...dashboardEdit, capacity: e.target.value })
+                        }
                       />
                       <div className="dashboard-form-actions">
                         <button
@@ -1006,6 +1139,7 @@ function App() {
       case "eventPrep":
         return (
           <EventPrep
+            key={currentUser?.id ?? currentUser?._id ?? 'guest'}
             apiBase={API_BASE}
             getToken={getStoredToken}
             getErrorMessage={getErrorMessage}
@@ -1016,6 +1150,7 @@ function App() {
       case "chatbox":
         return (
           <Groups
+            teamVersion={teams.version}
             apiBase={API_BASE}
             getToken={getStoredToken}
             getErrorMessage={getErrorMessage}
@@ -1029,6 +1164,20 @@ function App() {
         return <Landing />;
     }
   };
+
+  if (checkingAdmin) return <p role="status">Checking account...</p>;
+  if (portalRole === 'admin' && !['landing','login'].includes(currentPage) &&
+      (!getStoredToken() || currentUser?.role !== 'admin')) return <Navigate replace to="/login" />;
+  if (currentUser?.role === 'admin' && getStoredToken() && !['landing','login'].includes(currentPage)) {
+    if (currentPage === 'home') return <Navigate replace to="/dashboard" />;
+    return <Suspense fallback={<p role="status">Opening administration...</p>}>
+      <AdminShell teams={teams} user={currentUser} events={events} version={teams.version}
+        dark={darkMode} toggleTheme={() => setDarkMode(d => !d)}
+        logout={() => { clearSession(); setCurrentUser(null); navigate('/login', { replace: true }); }}>
+        {currentPage !== 'dashboard' && renderPage()}
+      </AdminShell>
+    </Suspense>;
+  }
 
   const isLanding = currentPage === "landing";
   const isLogin = currentPage === "login";
@@ -1126,9 +1275,6 @@ function App() {
             <button type="button" className="icon-btn" onClick={() => setDarkMode(!darkMode)}>
               {darkMode ? "☀️" : "🌙"}
             </button>
-            <button type="button" className="icon-btn notification-btn">
-              🔔<span className="badge-count">3</span>
-            </button>
             <div className="relative">
               <div className="user-profile-nav" onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}>
                 <div className="avatar-circle">
@@ -1160,8 +1306,7 @@ function App() {
                       type="button"
                       onClick={() => {
                         setProfileDropdownOpen(false);
-                        localStorage.removeItem("token");
-                        localStorage.removeItem("user");
+                        clearSession();
                         setCurrentUser(null);
                         navigate("/login");
                       }}
@@ -1190,6 +1335,9 @@ function App() {
             isLanding ? "page-content page-content--landing" : "page-content"
           }
         >
+          {teams.notice && <div className="team-notice" role="status">
+            {teams.notice}<button type="button" onClick={teams.dismiss}>Dismiss</button>
+          </div>}
           {renderPage()}
         </main>
       )}

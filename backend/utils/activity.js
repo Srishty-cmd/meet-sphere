@@ -27,7 +27,7 @@ async function remind() {
   const Event = require('../models/Event');
   const now = new Date();
   const User = require('../models/User');
-  const upcoming = await Event.find({ date: { $gt: now, $lte: new Date(now.getTime() + 86400000) } })
+  const upcoming = await Event.find({ cancelledAt:null, archivedAt:null, date: { $gt: now, $lte: new Date(now.getTime() + 86400000) } })
     .select('title date participants');
   for (const event of upcoming) {
     const people = await User.find({ role: 'participant', $or: [
@@ -41,7 +41,7 @@ async function remind() {
       }
     }
   }
-  const items = await Event.find({ 'work.assignments.due': { $lt: now } }).select('title createdBy +work +teamRequests');
+  const items = await Event.find({ cancelledAt:null, archivedAt:null, 'work.assignments.due': { $lt: now } }).select('title createdBy +work +teamRequests');
   for (const item of items) {
     for (const task of item.work.assignments) {
       if (task.due >= now || !task.due || task.state === 'Completed') continue;

@@ -14,7 +14,7 @@ const optional = (s, max) => boundedText(s, max, { allowEmpty: true });
 // Only the requester, owner and admin can see an application or decision.
 async function overview(req, res) {
   if (!eligible(req.user)) return forbidden(res);
-  const events = await Event.find().select('createdBy +teamRequests +work')
+  const events = await Event.find().select('createdBy cancelledAt archivedAt +teamRequests +work')
     .populate('createdBy', 'name').lean();
   await Event.populate(events, { path: 'teamRequests.user', select: 'name role' });
   const result = {};
@@ -31,7 +31,7 @@ async function overview(req, res) {
       transfer: (manage || String(event.work?.transfer?.to) === req.user.id) ? event.work?.transfer : undefined,
       owner: owner?.name || 'Organizer',
       mine,
-      requests: coordinator ? rows.filter(r => (manage || volunteer(r)) && ['pending', 'approved'].includes(r.status)) : [],
+      requests: coordinator && !event.cancelledAt && !event.archivedAt ? rows.filter(r => (manage || volunteer(r)) && ['pending', 'approved'].includes(r.status)) : [],
       members: manage || approved
         ? rows.filter(r => r.status === 'approved' && r.user.role === (r.kind || 'core')).map(r => r.user.name) : [],
     };
@@ -62,7 +62,7 @@ async function requestAccess(req, res) {
     reason: reason.trim(), skills: skills.trim(), canEdit: false,
   };
   // A new id on resubmission prevents an old approval acting on a new request.
-  const filter = { _id: event._id, createdBy: event.createdBy };
+  const filter = { cancelledAt:null, archivedAt:null, _id: event._id, createdBy: event.createdBy };
   if (prior) filter.teamRequests = { $elemMatch: { _id: prior._id, status: prior.status } };
   else filter['teamRequests.user'] = { $ne: user };
   const change = prior ? { $set: { 'teamRequests.$': row } } : { $push: { teamRequests: row } };
@@ -118,7 +118,7 @@ async function transition(req, res) {
     if (row.user.equals(event.work?.transfer?.to)) change.$unset = { 'work.transfer': 1 };
   }
   const result = await Event.updateOne({
-    teamVersion: event.teamVersion ?? null,
+    cancelledAt:null, archivedAt:null, teamVersion: event.teamVersion ?? null,
     _id: id, createdBy: event.createdBy,
     teamRequests: { $elemMatch: { _id: row._id, user: row.user, status: from } },
   }, change, { arrayFilters: [{ 'target._id': row._id }] });

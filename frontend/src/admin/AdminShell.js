@@ -1,3 +1,4 @@
+import EventDirectory from './EventDirectory';
 import UserDirectory from './UserDirectory';
 import Overview from './Overview';
 import { useEffect, useRef, useState } from 'react';
@@ -98,7 +99,7 @@ function SearchBox({ open, show, version, events, close }) {
   </div>;
 }
 
-export default function AdminShell({ user, events, version, dark, toggleTheme, logout, children }) {
+export default function AdminShell({ user, events, teams, version, dark, toggleTheme, logout, children }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const section = params.get('view');
@@ -147,10 +148,9 @@ export default function AdminShell({ user, events, version, dark, toggleTheme, l
           <Link to="/profile"><UserRound/>My profile</Link><button onClick={logout}><LogOut/>Sign out</button></section>}
       </header>
       <main>
-        {path !== '/dashboard' || section === 'events' ? <>
-          {params.get('event') && <Link to="/dashboard?view=events">← All events</Link>}
-          {children}
-        </> : section === 'users' ?
+        {path !== '/dashboard' ? children : section === 'events' ?
+          <EventDirectory selected={params.get('event')} teams={teams} user={user}/>
+        : section === 'users' ?
           <UserDirectory selected={selected} user={user} version={version}/>
         : section === 'activity' ? <>
           <h1>Activity log</h1><section className="ms-panel"><Rows data={activity}>{activity.rows.map(r =>

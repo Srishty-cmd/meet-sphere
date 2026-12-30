@@ -1,7 +1,7 @@
 ﻿const Event = require('../models/Event');
 const User = require('../models/User');
 const { Activity } = require('../utils/activity');
-const { endOf } = require('../utils/eventTime');
+const { statusOf } = require('../utils/eventTime');
 
 module.exports = async (req, res) => {
   const days = Number(req.query.days || 30);
@@ -9,7 +9,7 @@ module.exports = async (req, res) => {
   const now = new Date();
   const [users, events, recent] = await Promise.all([
     User.find().select('name role participantEvent').lean(),
-    Event.find().select('title category date durationMinutes participants checkIns.user createdBy bookingDays teamRequests.status')
+    Event.find().select('title category location date durationMinutes cancelledAt archivedAt capacity waitlist participants checkIns.user createdBy bookingDays teamRequests.status')
       .sort({ date: 1 }).lean(),
     Activity.find({ reminder: { $exists: false } }).select('title action actor createdAt').sort({ createdAt: -1 }).limit(5).lean(),
   ]);
@@ -38,20 +38,21 @@ module.exports = async (req, res) => {
     const roster = new Set(legacy.get(id));
     for (const person of e.participants || []) if (attendees.has(String(person))) roster.add(String(person));
     const checkedIn = new Set((e.checkIns || []).map(c => String(c.user)).filter(uid => roster.has(uid))).size;
-    const status = e.date > now ? 'Upcoming' : endOf(e) > now ? 'Live' : 'Completed';
-    const pending = (e.teamRequests || []).filter(r => r.status === 'pending').length;
+    const status = statusOf(e, now);
+    const pending = e.cancelledAt || e.archivedAt ? 0 : (e.teamRequests || []).filter(r => r.status === 'pending').length;
     if (status === 'Live') totals.live++;
-    if (status === 'Completed') {
+    if (status === 'Completed' || (e.archivedAt && !e.cancelledAt)) {
       totals.checkedIn += checkedIn;
       totals.completedSeats += roster.size;
     }
     totals.pending += pending;
-    totals.registrations += roster.size;
+    if (!e.cancelledAt) totals.registrations += roster.size;
     for (const [day, count] of Object.entries(e.bookingDays || {})) {
       if (Object.hasOwn(trend, day)) trend[day] += count;
     }
     categories.set(e.category, (categories.get(e.category) || 0) + 1);
-    return { id, title: e.title, date: e.date, owner: names.get(String(e.createdBy)), status, pending, registered: roster.size, checkedIn };
+    return { id, category:e.category, location:e.location, capacity:e.capacity, waitlisted:e.waitlist?.length || 0, cancelled:!!e.cancelledAt,
+      title: e.title, date: e.date, owner: names.get(String(e.createdBy)), status, pending, registered: roster.size, checkedIn };
   });
   res.set('Cache-Control', 'private, no-store').json({
     totals, roles, recent, rows, trend: Object.entries(trend).map(([day, count]) => ({ day, count })),

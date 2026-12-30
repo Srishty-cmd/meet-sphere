@@ -181,9 +181,24 @@ The production build, 26 backend tests, 17 frontend tests and 9 Edge tests passe
 
 The user table uses native HTML controls and MongoDB pagination. Suspended accounts keep their current seats and cannot take a waitlist seat. Account updates and audit records remain separate writes. A browser test initially used a seed password containing a hyphen, which the signup form disallows. Updated only the fixture. The native CSV download closed headless Edge during teardown. The test now checks the generated file name and filtered blob before the native download. The production build, 28 backend tests, 17 frontend tests and all 10 Edge tests passed on the final run.
 
+## Phase 12D - Event management, changes 31-40
+
+31. Admin event table using the overview data.
+32. Search, category and local date filters, sorting and ten-row pages.
+33. Upcoming, live, completed, cancelled and archived status filters.
+34. Event drawer with direct links from global search, overview and user history.
+35. Event details editor preserving original timestamps when unchanged.
+36. Owner, Core and volunteer views with existing team controls.
+37. Ticket check-in, attendance, registration removal and ordered waitlist management.
+38. Ownership offers, withdrawal and existing Core acceptance flow.
+39. Confirmation for cancellation and archiving, inbox notices, closed-event guards and schedule release.
+40. Private CSV reports and end-to-end coverage for the Admin workflow.
+
+The directory filters and paginates the overview records in the browser. Move event queries to server-side pagination if volume grows. Cancellation and archive are final. The test selects the new owner by the accessible combobox name after an exact label lookup timed out. Reports are checked as generated CSV blobs to avoid the known Edge download issue. The Core notification test now checks its specific event, since two transfers can appear in the inbox. Production build, 29 API tests, 17 frontend tests and all 11 Edge tests passed.
+
 ## Next work and known gaps
 
-- Next implement 12D event management with a searchable table and details drawer. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12E team and approval monitoring. Keep normal approval decisions with event owners. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

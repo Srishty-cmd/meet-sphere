@@ -584,14 +584,14 @@ function App() {
     );
   };
 
-  const renderDashboard = (selectedId) => {
+  const renderDashboard = () => {
     const currentUserId = currentUser?.id || currentUser?._id;
     const core = currentUser?.role === 'core';
     const volunteer = currentUser?.role === "volunteer";
     const sections = (volunteer || core) && sectionsFor(events, currentUser, teams.data);
     const participant = currentUser?.role === 'participant';
     const schedule = participant && agenda.sections(events, joinedEventIds, waitlistedEventIds);
-    const visibleEvents = sections ? sections[teams.tab] : participant ? schedule[agenda.tab] : selectedId ? events.filter(e => e._id === selectedId) : events;
+    const visibleEvents = sections ? sections[teams.tab] : participant ? schedule[agenda.tab] : events;
 
     const loadRoster = async (id) => {
       setDashboardRoster(null);
@@ -813,9 +813,10 @@ function App() {
               const showingParticipants = dashboardShowParticipantsId === id;
               const showingVolunteers = dashboardShowVolunteersId === id;
               const showingCore = dashboardShowCoreId === id;
-              const canManage = canManageResource(currentUser, ev);
+              const closed = ev.cancelledAt || ev.archivedAt;
+              const canManage = !closed && canManageResource(currentUser, ev);
               const team = teams.data?.[id];
-              const delegated = core && team?.mine?.status === 'approved' && team.mine.canEdit;
+              const delegated = !closed && core && team?.mine?.status === 'approved' && team.mine.canEdit;
               const editing = (canManage || delegated) && dashboardEdit && String(dashboardEdit._id) === String(id);
               const joined = joinedEventIds.includes(id);
               const waitlisted = waitlistedEventIds.includes(id);
@@ -824,6 +825,7 @@ function App() {
               return (
                 <div key={id} className="event-card dashboard-event-card">
                   <h3>{ev.title}</h3>
+                  {closed && <p><strong>{ev.cancelledAt ? "Cancelled" : "Archived"}</strong></p>}
                   <div className="card-badges">
                     <span
                       className={`badge badge-${ev.category
@@ -844,18 +846,18 @@ function App() {
                   {ev.capacity != null && (
                     <p><span>Seats:</span> {full ? 'Full' : `${ev.spotsLeft} of ${ev.capacity} left`}{ev.waitlistCount > 0 && ` · ${ev.waitlistCount} on waitlist`}</p>
                   )}
-                  {waitlisted && waitlistPositions[id] && (
+                  {!closed && waitlisted && waitlistPositions[id] && (
                     <p><span>Your place:</span> #{waitlistPositions[id]} on the waitlist</p>
                   )}
-                  {(isStaff(currentUser) || volunteer) && <TeamPanel user={currentUser} event={ev} info={team} manage={canManage} refresh={teams.refresh} />}
-                  {Date.parse(ev.endsAt) <= Date.now() && (canManage || (currentUser?.role === 'participant' && attended.includes(id))) &&
+                  {!closed && (isStaff(currentUser) || volunteer) && <TeamPanel user={currentUser} event={ev} info={team} manage={canManage} refresh={teams.refresh} />}
+                  {!ev.cancelledAt && Date.parse(ev.endsAt) <= Date.now() && (canManageResource(currentUser, ev) || (currentUser?.role === 'participant' && attended.includes(id))) &&
                     <EventFeedback key={currentUserId} id={id} manage={canManage} />}
                   {delegated && <button className="btn-dashboard btn-dashboard-edit" type="button"
                     onClick={() => editing ? setDashboardEdit(null) : startEdit(ev)}>
                     {editing ? "Cancel edit" : "Edit"}
                   </button>}
                   {participant && <>
-                    {joined && <p>{attended.includes(id) ? 'Checked in' : ended(ev) ? 'Not checked in' : 'Registered'}</p>}
+                    {joined && !ev.cancelledAt && <p>{attended.includes(id) ? 'Checked in' : ended(ev) ? 'Not checked in' : 'Registered'}</p>}
                     {(!ended(ev) || agenda.saved?.includes(id)) &&
                       <button type="button" className="btn-dashboard btn-dashboard-edit" disabled={!agenda.saved || agenda.busy}
                         onClick={() => agenda.toggle(id)}>{agenda.saved?.includes(id) ? 'Remove from saved' : 'Save event'}</button>}
@@ -1169,10 +1171,10 @@ function App() {
   if (currentUser?.role === 'admin' && getStoredToken() && !['landing','login'].includes(currentPage)) {
     if (currentPage === 'home') return <Navigate replace to="/dashboard" />;
     return <Suspense fallback={<p role="status">Opening administration...</p>}>
-      <AdminShell user={currentUser} events={events} version={teams.version}
+      <AdminShell teams={teams} user={currentUser} events={events} version={teams.version}
         dark={darkMode} toggleTheme={() => setDarkMode(d => !d)}
         logout={() => { clearSession(); setCurrentUser(null); navigate('/login', { replace: true }); }}>
-        {currentPage === 'dashboard' ? renderDashboard(searchParams.get('event')) : renderPage()}
+        {currentPage !== 'dashboard' && renderPage()}
       </AdminShell>
     </Suspense>;
   }

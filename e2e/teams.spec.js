@@ -73,6 +73,6 @@ test('two Core dashboards request, approve, grant editing and revoke access live
   await expect(button(owner, 'Open work board')).toBeVisible();
   await expect(button(owner, 'Delete')).toHaveCount(0);
   await owner.getByRole('button', { name: /Notifications/ }).click();
-  await expect(owner.getByRole('dialog').getByText(/Accepted ownership/)).toBeVisible();
+  await expect(owner.getByRole('dialog').getByRole('article').filter({ hasText:title }).getByText(/Accepted ownership/)).toBeVisible();
   await Promise.all([owner.close(), other.close()]);
 });

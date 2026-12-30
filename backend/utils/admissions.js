@@ -27,18 +27,18 @@ async function claim(event, userId, promoting = false) {
   return withSchedule(userId, async user => {
     if (user.suspended || user.role !== 'participant') return false;
     const current = await Event.findById(event._id);
-    if (!current || endOf(current) <= new Date()) return false;
+    if (!current || current.cancelledAt || current.archivedAt || endOf(current) <= new Date()) return false;
     if (promoting && !current.waitlist[0]?.equals(userId)) return 'changed';
     if (current.participants.some(id => id.equals(userId)) || current._id.equals(user.participantEvent)) {
       if (promoting) await Event.updateOne({ _id: current._id }, { $pull: { waitlist: userId } });
       return 'registered';
     }
-    const registered = await Event.find({ $or: [
+    const registered = await Event.find({ cancelledAt: null, $or: [
       { participants: userId }, { _id: user.participantEvent || null },
     ], date: { $lt: endOf(current) } }).select('date durationMinutes');
     if (registered.some(other => overlaps(other, current))) return false;
 
-    const filter = { _id: current._id, participants: { $ne: userId }, date: current.date,
+    const filter = { _id: current._id, cancelledAt: null, archivedAt: null, participants: { $ne: userId }, date: current.date,
       durationMinutes: current.durationMinutes ?? null, capacity: current.capacity };
     if (promoting) filter['waitlist.0'] = userId;
     const update = { $addToSet: { participants: userId }, $pull: { waitlist: userId } };
@@ -51,7 +51,7 @@ async function claim(event, userId, promoting = false) {
     if ((await Event.updateOne(filter, update)).matchedCount) return 'registered';
     if (promoting) return 'changed';
     const queued = await Event.updateOne({
-      _id: current._id, participants: { $ne: userId }, capacity: { $ne: null },
+      _id: current._id, cancelledAt: null, archivedAt: null, participants: { $ne: userId }, capacity: { $ne: null },
       $expr: { $gte: ['$seatsTaken', '$capacity'] },
     }, { $addToSet: { waitlist: userId } });
     return queued.matchedCount ? 'waitlisted' : false;
@@ -61,7 +61,7 @@ async function claim(event, userId, promoting = false) {
 async function promoteWaitlist(eventId) {
   while (true) {
     const event = await Event.findById(eventId);
-    if (!event?.waitlist.length || endOf(event) <= new Date() ||
+    if (!event?.waitlist.length || event.cancelledAt || event.archivedAt || endOf(event) <= new Date() ||
         (event.capacity != null && event.seatsTaken >= event.capacity)) return;
     const next = event.waitlist[0];
     const result = await claim(event, next, true);
@@ -81,13 +81,13 @@ async function promoteWaitlist(eventId) {
 async function unregister(eventId, userId) {
   await withSchedule(userId, async user => {
     const event = await Event.findById(eventId);
-    if (!event) return;
+    if (!event || event.cancelledAt || event.archivedAt) return;
     const legacy = event._id.equals(user.participantEvent);
     const counted = user.role === 'participant' && (legacy || event.participants.some(id => id.equals(userId)));
     const update = { $pull: { participants: userId, waitlist: userId, checkIns: { user: userId } } };
     if (counted && event.capacity != null && event.seatsTaken > 0) update.$inc = { seatsTaken: -1 };
-    await Event.updateOne({ _id: eventId }, update);
-    if (legacy) await User.updateOne({ _id: userId }, { $unset: { participantEvent: 1 } });
+    const removed = await Event.updateOne({ _id: eventId, cancelledAt:null, archivedAt:null }, update);
+    if (legacy && removed.matchedCount) await User.updateOne({ _id: userId }, { $unset: { participantEvent: 1 } });
   });
   await promoteWaitlist(eventId);
 }
@@ -98,7 +98,7 @@ async function scheduleConflict(event, fields) {
     { _id: { $in: event.participants } }, { participantEvent: event._id },
   ] }).select('+participantEvent');
   if (!people.length) return false;
-  const others = await Event.find({ _id: { $ne: event._id }, $or: [
+  const others = await Event.find({ cancelledAt:null, _id: { $ne: event._id }, $or: [
     { participants: { $in: people.map(u => u._id) } },
     { _id: { $in: people.map(u => u.participantEvent).filter(Boolean) } },
   ] }).select('date durationMinutes');

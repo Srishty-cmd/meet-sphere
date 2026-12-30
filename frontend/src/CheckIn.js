@@ -78,7 +78,7 @@ function EventStats({ stats }) {
 
 // Organizer side: check people in by pasting or scanning their ticket code and
 // watch the arrival count update live.
-export function CheckInPanel({ apiBase, eventId, getToken, getErrorMessage }) {
+export function CheckInPanel({ onCheckedIn, apiBase, eventId, getToken, getErrorMessage }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -134,6 +134,7 @@ export function CheckInPanel({ apiBase, eventId, getToken, getErrorMessage }) {
       });
       setCode("");
       loadCounts();
+      onCheckedIn?.();
     } catch (err) {
       setResult({ type: "error", text: getErrorMessage(err, "Could not check in this ticket.") });
     } finally {

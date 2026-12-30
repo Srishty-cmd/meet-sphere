@@ -4,7 +4,7 @@ import { API_BASE } from './config';
 import { authHeaders, getStoredToken } from './session';
 
 const url = API_BASE + '/api/events/';
-export const ended = event => Date.parse(event.endsAt) <= Date.now();
+export const ended = event => !!(event.cancelledAt || event.archivedAt) || Date.parse(event.endsAt) <= Date.now();
 const byDate = (a, b) => Date.parse(a.date) - Date.parse(b.date);
 
 export function useAgenda(user, page) {
@@ -41,7 +41,7 @@ export function useAgenda(user, page) {
 
   function sections(events, joined, waiting) {
     return {
-      'All events': events,
+      'All events': events.filter(e => !e.archivedAt),
       'My calendar': events.filter(e => !ended(e) && (joined.includes(e._id) || waiting.includes(e._id))).sort(byDate),
       Saved: events.filter(e => saved?.includes(e._id)).sort(byDate),
       History: events.filter(e => ended(e) && joined.includes(e._id)).sort((a,b) => byDate(b,a)),

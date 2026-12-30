@@ -113,7 +113,7 @@ const joinEvent = async (req, res) => {
         return res.status(409).json({ message: 'This time overlaps another registration or the event changed. Check your calendar.' });
       }
     } else {
-      await Event.updateOne({ _id: eventId }, { $addToSet: { participants: req.user._id } });
+      await Event.updateOne({ _id: eventId, cancelledAt:null, archivedAt:null }, { $addToSet: { participants: req.user._id } });
     }
 
     const updated = await Event.findById(eventId);
@@ -186,8 +186,9 @@ const getRoster = async (req, res) => {
 // Event details are already public, so the calendar file needs no login.
 const getCalendar = async (req, res) => {
   try {
-    const event = await Event.findById(req.params.id).select('title description location date durationMinutes updatedAt');
+    const event = await Event.findById(req.params.id).select('title description location date durationMinutes updatedAt cancelledAt');
     if (!event) return res.status(404).json({ message: 'Event not found' });
+    if (event.cancelledAt) return res.status(409).json({ message: 'Event cancelled.' });
     res.set({
       'Content-Type': 'text/calendar; charset=utf-8',
       'Content-Disposition': `attachment; filename="${fileName(event.title)}"`,
@@ -266,7 +267,7 @@ const checkIn = async (req, res) => {
       return res.status(409).json({ message: 'This person is no longer registered for the event' });
     }
     const marked = await Event.updateOne(
-      { _id: event._id, 'checkIns.user': { $ne: person._id } },
+      { _id: event._id, cancelledAt:null, archivedAt:null, 'checkIns.user': { $ne: person._id } },
       { $push: { checkIns: { user: person._id } } }
     );
     const fresh = await Event.findById(event._id).select('checkIns');
@@ -310,7 +311,7 @@ const updateEvent = async (req, res) => {
       if (await scheduleConflict(event, fields)) return res.status(409).json({ message: 'This time conflicts with an attendee registration.' });
       editFilter.updatedAt = event.updatedAt;
     }
-    const updated = await Event.findOneAndUpdate({ _id: id, ...editFilter }, { $set: fields },
+    const updated = await Event.findOneAndUpdate({ _id: id, cancelledAt:null, archivedAt:null, ...editFilter }, { $set: fields },
       { returnDocument: 'after', runValidators: true });
     if (!updated) return res.status(409).json({ message: 'The event or your permissions changed. Refresh and try again.' });
     if (capacity.present) await registrations.syncSeats(updated);
@@ -337,7 +338,7 @@ const deleteEvent = async (req, res) => {
     if (!canManageResource(req.user, event)) {
       return res.status(403).json({ message: 'Only the organizer or an admin can delete this event' });
     }
-    const deleted = await Event.findOneAndDelete({ _id: id, createdBy: event.createdBy });
+    const deleted = await Event.findOneAndDelete({ _id: id, cancelledAt:null, archivedAt:null, createdBy: event.createdBy });
     if (!deleted) return res.status(409).json({ message: 'Ownership changed. Reload the event.' });
     await User.updateMany({ bookmarks: id }, { $pull: { bookmarks: id } });
     await evictEvent(id);

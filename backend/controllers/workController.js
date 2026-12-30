@@ -22,7 +22,7 @@ async function context(req, res, next) {
   const manage = canManageResource(req.user, event);
   if (!manage && !mine) return deny(res);
   const coordinate = manage || (mine.kind === 'core' && !!mine.canCoordinate);
-  const users = await User.find({ _id: { $in: active.map(r => r.user) } }).select('name role');
+  const users = await User.find({ suspended:{ $ne:true }, _id: { $in: active.map(r => r.user) } }).select('name role');
   const members = active.flatMap(r => {
     const user = users.find(u => u._id.equals(r.user) && u.role === r.kind);
     return user ? [{ id: user.id, name: user.name, role: user.role, skills: r.skills, department: r.department }] : [];
@@ -134,7 +134,7 @@ async function save(req, res) {
   } else return deny(res);
 
   // Changing the team also advances this version. Stale tabs cannot overwrite a review or transfer.
-  const filter = { _id: event._id, createdBy: oldOwner, teamVersion: event.teamVersion ?? null };
+  const filter = { cancelledAt:null, archivedAt:null, _id: event._id, createdBy: oldOwner, teamVersion: event.teamVersion ?? null };
   const update = { $set: { work: work.toObject(), ...extra }, $inc: { teamVersion: 1 } };
   if (extra.createdBy) {
     update.$pull = { participants: oldOwner };

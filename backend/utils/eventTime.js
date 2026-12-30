@@ -10,4 +10,9 @@ function endOf(event) {
 function overlaps(a, b) {
   return new Date(a.date) < endOf(b) && new Date(b.date) < endOf(a);
 }
-module.exports = { duration, endOf, overlaps };
+function statusOf(event, now = new Date()) {
+  if (event.archivedAt) return 'Archived';
+  if (event.cancelledAt) return 'Cancelled';
+  return new Date(event.date) > now ? 'Upcoming' : endOf(event) > now ? 'Live' : 'Completed';
+}
+module.exports = { statusOf, duration, endOf, overlaps };

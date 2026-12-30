@@ -105,11 +105,11 @@ async function change(req, res, field, value) {
     }
     if (target[field] === value) return res.json(await User.findById(id).select(fields));
     if (field === 'role') {
-      if (isStaff(target) && !isStaff({ role:value }) && await Event.exists({ createdBy:id })) {
+      if (isStaff(target) && !isStaff({ role:value }) && await Event.exists({ createdBy:id, archivedAt:null, cancelledAt:null })) {
         return res.status(409).json({ message:'Transfer event ownership before removing organizer access.' });
       }
       if (target.role === 'participant') {
-        const seats = await Event.find({ $or:[{ participants:id }, { waitlist:id }, { _id:target.participantEvent || null }] })
+        const seats = await Event.find({ cancelledAt:null, $or:[{ participants:id }, { waitlist:id }, { _id:target.participantEvent || null }] })
           .select('date durationMinutes');
         if (seats.some(e => endOf(e) > new Date())) return res.status(409).json({
           message:'Resolve active bookings and waitlist places before changing this participant’s role.',

@@ -16,6 +16,7 @@ async function loadManagedEvent(req, res) {
     return null;
   }
   const event = await Event.findById(eventId);
+  if (event?.cancelledAt || event?.archivedAt) { res.status(409).json({ message:'Event closed.' }); return null; }
   if (!event) {
     res.status(404).json({ message: 'Event not found' });
     return null;
@@ -72,7 +73,8 @@ const applyPlan = async (req, res) => {
     const { kind, items } = req.body;
     const clean = validateItems(kind, items);
     if (!clean) return res.status(400).json({ message: 'The plan has invalid items' });
-    await Event.updateOne({ _id: event._id }, { $set: { [kind]: clean } });
+    const result = await Event.updateOne({ _id: event._id, cancelledAt:null, archivedAt:null }, { $set: { [kind]: clean } });
+    if (!result.matchedCount) return res.status(409).json({ message:'Event closed.' });
     return res.status(200).json({ kind, items: clean });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to save the plan' });

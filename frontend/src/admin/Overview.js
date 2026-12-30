@@ -67,7 +67,7 @@ function Trend({ data, days, change }) {
 
 const filters = {
   events: () => true, upcoming:r => r.status === 'Upcoming', live:r => r.status === 'Live',
-  registrations:r => r.registered > 0, attendance:r => r.status === 'Completed', pending:r => r.pending > 0,
+  registrations:r => !r.cancelled && r.registered > 0, attendance:r => !r.cancelled && ['Completed','Archived'].includes(r.status), pending:r => r.pending > 0,
 };
 function EventList({ data, filter, reset }) {
   const rows = data.rows.filter(filters[filter]);

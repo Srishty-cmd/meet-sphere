@@ -292,7 +292,8 @@ const savePrep = async (req, res) => {
       if (!mongoose.isObjectIdOrHexString(linkedEventId)) {
         return res.status(400).json({ message: 'Invalid linked event id' });
       }
-      const event = await Event.findById(linkedEventId).select('createdBy');
+      const event = await Event.findById(linkedEventId).select('createdBy cancelledAt archivedAt');
+      if (event?.cancelledAt || event?.archivedAt) return res.status(409).json({ message:'Event closed.' });
       if (!event) return res.status(404).json({ message: 'Linked event not found' });
       if (!canManageResource(req.user, event)) {
         return res.status(403).json({ message: 'Only the organizer or an admin can link this event' });

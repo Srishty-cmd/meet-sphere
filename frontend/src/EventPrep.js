@@ -104,7 +104,7 @@ function EventPrep({ apiBase, getToken, getErrorMessage, currentUser, onNavigate
     axios.get(`${apiBase}${eventPath}`, {
       headers: { Authorization: `Bearer ${token}` }, signal: request.signal,
     })
-      .then(({ data }) => { if (!request.signal.aborted) setMyEvents(data); })
+      .then(({ data }) => { if (!request.signal.aborted) setMyEvents(data.filter(e => !e.cancelledAt && !e.archivedAt)); })
       .catch(() => { if (!request.signal.aborted) setMyEvents([]); });
     return () => request.abort();
   }, [apiBase, currentUser?.role, isCore, token]);

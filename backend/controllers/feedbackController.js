@@ -15,8 +15,9 @@ schema.index({ event: 1 });
 const Feedback = mongoose.model('Feedback', schema);
 
 async function access(req, res, next) {
-  const event = await Event.findById(req.params.id).select('date durationMinutes createdBy checkIns');
+  const event = await Event.findById(req.params.id).select('cancelledAt date durationMinutes createdBy checkIns');
   if (!event) return res.status(404).json({ message: 'Event not found.' });
+  if (event.cancelledAt) return res.status(409).json({ message:'Event cancelled.' });
   if (endOf(event) > new Date()) return res.status(409).json({ message: 'Feedback opens when the event ends.' });
   if (req.method === 'GET' && canManageResource(req.user, event)) {
     req.feedbackManager = true;

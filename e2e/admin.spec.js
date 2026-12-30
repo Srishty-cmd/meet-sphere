@@ -40,7 +40,8 @@ test('admin navigation, directory search, inbox, responsive theme and logout', a
   await button('Close user profile').click();
   await search.fill('Design meetup');
   await page.locator('header').getByText('Design meetup').click();
-  await expect(page.locator('.dashboard-event-card')).toHaveCount(1);
+  await expect(page.getByRole('dialog')).toContainText('Design meetup');
+  await button('Close event details').click();
   await nav.getByText('Overview').click();
   await button(/Notifications,/).click();
   await expect(page.getByRole('heading', { name:'Notifications' })).toBeVisible();
@@ -133,5 +134,81 @@ test('admin filters accounts, confirms changes and revokes a suspended session',
   await expect(page.getByText(/No matching accounts/)).toBeVisible();
   await page.getByLabel('Filter role').selectOption('volunteer');
   await expect(page.locator('tbody')).toContainText(person.email);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('admin edits, offers ownership, checks attendance, exports and closes an event', async ({page,request}) => {
+  const auth = async user => {
+    const result = await request.post('/api/auth/login',{data:{email:user.email,password:PASSWORD}});
+    return { Authorization:'Bearer '+(await result.json()).token };
+  };
+  const headers = await auth(USERS.organizer);
+  const guest = await auth(USERS.attendee);
+  const core = await auth(USERS.collaborator);
+  const created = await request.post('/api/events/create',{ headers,data:{
+    title:'Robotics open day',date:'2041-06-10T08:00:00Z',location:'Workshop',category:'Engineering',description:'Lab tour',capacity:15,
+  }});
+  const id = (await created.json())._id;
+  const path = '/api/events/'+id;
+  expect((await request.post('/api/events/join/'+id,{headers:guest})).ok()).toBeTruthy();
+  const ticket = await (await request.get(path+'/ticket',{headers:guest})).json();
+  const apply = await request.post(path+'/requests',{headers:core,data:{reason:'Setup'}});
+  const approval = await request.patch(path+'/requests/'+(await apply.json())._id+'/approve',{headers,data:{}});
+  expect(approval.ok()).toBeTruthy();
+  await page.goto('/login');
+  await page.getByLabel('Email Address').fill(USERS.admin.email);
+  await page.getByPlaceholder('Enter your password').fill(PASSWORD);
+  await page.getByRole('button',{name:'Login to your space'}).click();
+  await page.getByRole('navigation').getByText('Events',{exact:true}).click();
+  await page.getByLabel('Event category',{exact:true}).selectOption('Engineering');
+  await page.getByLabel('Search events',{exact:true}).fill('robotics');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await page.screenshot({path:test.info().outputPath('events.png')});
+  await page.getByText('Robotics open day',{exact:false}).first().click();
+  const drawer = page.getByRole('dialog',{name:'Event details'});
+  const click = name => drawer.getByRole('button',{name,exact:true}).click();
+  await click('Edit event');
+  await drawer.getByLabel('Location').fill('South wing');
+  await click('Save changes');
+  await expect(drawer).toContainText('South wing');
+  await click('Team');
+  await drawer.getByRole('combobox',{name:'New owner'}).selectOption({label:USERS.collaborator.name},{timeout:5000});
+  await page.screenshot({path:test.info().outputPath('team.png')});
+  await click('Offer ownership');
+  await click('Confirm change');
+  await expect(drawer).toContainText('Awaiting acceptance');
+  const board = await (await request.get(path+'/work',{headers:core})).json();
+  expect((await request.post(path+'/work/accept',{headers:core,data:{version:board.version}})).ok()).toBeTruthy();
+  await expect(drawer).toContainText(USERS.collaborator.name+' · Owner');
+  await click('Attendance');
+  await click('Check-in');
+  await drawer.getByLabel('Ticket code').fill(ticket.token);
+  await click('Check in');
+  await expect(drawer.getByRole('heading',{name:'1 of 1 checked in'})).toBeVisible();
+  await page.evaluate(() => {
+    const original = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download) return original.call(this);
+      window.reportLink = this.href;
+      HTMLAnchorElement.prototype.click = original;
+    };
+  });
+  await click('Report');
+  await page.waitForFunction(() => !!window.reportLink);
+  expect(await page.evaluate(async () => (await fetch(window.reportLink)).text())).toContain(USERS.attendee.email);
+  await click('Details');
+  await click('Cancel event');
+  await click('Go back');
+  await click('Cancel event');
+  await drawer.getByLabel('Reason for cancellation').fill('Venue closed');
+  await click('Confirm change');
+  await expect(drawer).toContainText('Cancelled on');
+  await click('Archive event');
+  await click('Confirm change');
+  await expect(drawer.locator('.ms-status')).toHaveText('Archived');
+  await click('Close event details');
+  await page.setViewportSize({width:375,height:812});
+  await page.getByRole('button',{name:/Archived/}).click();
+  await expect(page.locator('tbody')).toContainText('Robotics open day');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });

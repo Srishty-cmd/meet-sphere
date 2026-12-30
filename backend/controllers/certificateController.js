@@ -25,7 +25,7 @@ function eligible(event, user) {
 // Issue once when the recipient opens Profile. The record survives later event edits.
 async function list(req, res) {
   const user = req.user;
-  const events = await Event.find({ date: { $lte: new Date() }, $or: [
+  const events = await Event.find({ cancelledAt:null, date: { $lte: new Date() }, $or: [
     { createdBy: user._id }, { 'teamRequests.user': user._id }, { 'checkIns.user': user._id },
     { 'work.assignments.assignee': user._id },
   ] }).select('title date durationMinutes createdBy checkIns +teamRequests +work');

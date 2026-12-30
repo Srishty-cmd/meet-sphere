@@ -1042,3 +1042,51 @@ test('competing admin suspensions cannot disable both administrators', async () 
   assert.equal(responses.filter(r=>r.ok).length,1);
   assert.equal(await User.countDocuments({_id:{$in:pair.map(u=>u._id)},suspended:true}),1);
 });
+
+test('admin events preserve closed rosters and release cancelled time slots', async () => {
+  const [guest, queued] = await User.create(['reserved','waiting'].map(name => ({
+    name, email:name+'-event@example.test', role:'participant', password:'unused',
+  })));
+  const [item, replacement, past] = await Event.create(['=Workshop','Next','Earlier'].map((title,i) => ({
+    title, category:'Training', description:'Class', date:new Date(i===2 ? '2020-01-01' : '2044-03-01'),
+    location:'Campus', capacity:1, createdBy:owner._id, participants:[owner._id],
+  })));
+  const path = '/api/admin/events/' + item.id;
+  const eventPath = '/api/events/' + item.id;
+  const join = (user, e=item) => request('/api/events/join/'+e.id, { user, method:'POST' });
+  const transition = (action, user=admin, reason='Room closed') => request(path+'/status', { user, method:'PATCH', body:{action, reason} });
+  assert.equal((await join(guest)).status,200);
+  assert.equal((await (await join(queued)).json()).waitlisted,true);
+  assert.equal((await join(guest,replacement)).status,409);
+  assert.equal((await request(path,{user:owner})).status,403);
+  assert.equal((await request(path+'/report',{user:guest})).status,403);
+  const details = await (await request(path,{user:admin})).json();
+  assert.equal(details.registrations[0].email,guest.email);
+  assert.equal(details.queue[0].email,queued.email);
+  assert.equal(details.owner.password,undefined);
+  assert.equal((await transition('archive')).status,409);
+  assert.equal((await transition('cancel',owner)).status,403);
+  assert.equal((await transition('cancel',admin,'')).status,400);
+  assert.equal((await transition('cancel')).status,200);
+  assert.equal((await join(guest,replacement)).status,200);
+  assert.equal((await join(queued)).status,409);
+  assert.equal((await request(eventPath+'/ticket',{user:guest})).status,409);
+  assert.equal((await request(eventPath+'/check-in',{user:admin,method:'POST'})).status,409);
+  assert.equal((await request(eventPath+'/requests',{user:otherOrganizer,method:'POST'})).status,409);
+  assert.equal((await request(eventPath,{user:owner,method:'PUT',body:{title:'Not saved'}})).status,409);
+  assert.equal((await request(eventPath,{user:owner,method:'DELETE'})).status,409);
+  assert.equal((await request(eventPath+'/feedback',{user:admin})).status,409);
+  assert.equal((await transition('archive')).status,200);
+  assert.equal((await transition('archive')).status,409);
+  const csv = await (await request(path+'/report',{user:admin})).text();
+  assert.ok(csv.includes(guest.email) && csv.includes(queued.email) && csv.includes('Archived') && csv.includes("'=Workshop"));
+  await Event.updateOne({ _id:past._id },{ $push:{ participants:guest._id, checkIns:{user:guest._id} } });
+  const feedback = '/api/events/'+past.id+'/feedback';
+  assert.equal((await request(feedback,{user:guest,method:'POST',body:{rating:5}})).status,201);
+  assert.equal((await request('/api/admin/events/'+past.id+'/status',{user:admin,method:'PATCH',body:{action:'archive'}})).status,200);
+  assert.equal((await (await request(feedback,{user:admin})).json()).average,5);
+  const awards = await (await request('/api/events/certificates',{user:guest})).json();
+  assert.ok(awards.some(a=>a.title===past.title));
+  const inbox = await (await request('/api/events/inbox',{user:queued})).json();
+  assert.ok(inbox.some(r=>r.action.includes('Room closed')));
+});

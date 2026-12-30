@@ -9,6 +9,7 @@ function Home({ currentUser, events = [], loading = false, error = '', onRetry }
   const firstName = currentUser?.name ? currentUser.name.split(' ')[0] : 'User';
 
   const upcomingEvent = events.reduce((next, event) => {
+    if (event.cancelledAt || event.archivedAt) return next;
     const starts = new Date(event.date);
     return starts >= new Date() && (!next || starts < new Date(next.date)) ? event : next;
   }, null);

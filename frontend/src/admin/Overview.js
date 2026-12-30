@@ -46,7 +46,7 @@ function Trend({ data, days, change }) {
       </select>
     </div>
     <p>{format(sum)} new registrations · UTC</p>
-    <div className="ms-chart">
+    {sum ? <div className="ms-chart">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data.trend} margin={{ left:-18, right:20, top:15 }}>
           <defs><linearGradient id="ms-area" x1="0" y1="0" x2="0" y2="1">
@@ -59,8 +59,7 @@ function Trend({ data, days, change }) {
           <Area dataKey="count" name="Registrations" stroke="#766df5" strokeWidth={3} type="monotone" fill="url(#ms-area)" isAnimationActive={false}/>
         </AreaChart>
       </ResponsiveContainer>
-      {!sum && <span>No dated registrations in this period</span>}
-    </div>
+    </div> : <div className="ms-zero"><Ticket aria-hidden="true"/><strong>No new registrations in this period</strong><small>Try a longer range to see earlier bookings.</small></div>}
     <small>Older bookings without dates count toward totals only. Leaving an event does not erase the booking from this chart.</small>
   </section>;
 }
@@ -72,7 +71,7 @@ const filters = {
 function EventList({ data, filter, reset }) {
   const rows = data.rows.filter(filters[filter]);
   const title = filter === 'upcoming' ? 'Upcoming events' : metrics.find(m => m[0] === filter)[1];
-  return <section className="ms-panel" id="ms-events">
+  return <section className="ms-panel" id="ms-events" tabIndex={-1} aria-label={title}>
     <div className="ms-between"><h2>{title}</h2>
       {filter === 'upcoming' ? <Link to="/dashboard?view=events">View all</Link> : <button onClick={reset}>Reset</button>}
     </div>
@@ -113,7 +112,9 @@ export default function Overview({ version, preferences }) {
     ? Math.round(totals.checkedIn/totals.completedSeats*100) + '%' : '—' };
   function focus(key) {
     select(key);
-    document.getElementById('ms-events').scrollIntoView({block:'center'});
+    const panel = document.getElementById('ms-events');
+    panel.focus({preventScroll:true});
+    panel.scrollIntoView({block:'center'});
   }
   return <>
     <div className="ms-between ms-title">
@@ -122,7 +123,7 @@ export default function Overview({ version, preferences }) {
         <Link to="/create"><CalendarPlus size={17}/>Create event</Link></div>
     </div>
     {error && <p role="alert">Could not refresh the overview. {data && 'Showing the last available data.'} <button onClick={() => update(n => n+1)}>Retry</button></p>}
-    {!error && !data && <p role="status">Loading overview…</p>}
+    {!error && !data && <div className="ms-loading" role="status">Loading overview...<div className="ms-stats" aria-hidden="true">{metrics.map(([key]) => <div key={key}/>)}</div></div>}
     {data && <>
       <div className="ms-stats">{metrics.map(([key,label,Icon,color]) => {
         const stat = <><div><i style={{'--tone':color}}><Icon size={19}/></i><ArrowUpRight size={16}/></div>

@@ -66,7 +66,7 @@ export default function EventDirectory({ selected, teams, user }) {
           <button onClick={() => setFilters(defaults)}>Reset</button>
         </div>
         {from && until && from > until ? <p role="alert">Choose an end date on or after the start date.</p> :
-          !results.length ? <p role="status">No matching events.</p> :
+          !results.length ? <div className="ms-zero" role="status"><CalendarPlus aria-hidden="true"/><strong>{rows.length ? "No matching events." : "No events yet."}</strong>{rows.length ? <button onClick={() => setFilters(defaults)}>Clear all filters</button> : <Link to="/create">Create your first event</Link>}</div> :
           <><div className="ms-directory-table"><table aria-label="Events"><thead><tr>
             {[['title','Event'],['owner','Owner'],['date','Starts'],['registered','Registrations']].map(([key,label]) => {
               const Icon = sort !== key ? ArrowUpDown : order === 1 ? ArrowUp : ArrowDown;

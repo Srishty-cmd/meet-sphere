@@ -161,3 +161,27 @@
 .ms-workspace [role=status] {margin-top:16px;color:var(--accent);font-weight:600}
 .ms-workspace article p {margin:6px 0 0}
 @media(max-width:610px){.ms-workspace .ms-filters label {width:100%}.ms-workspace .ms-filters :is(select,input) {width:100%;min-width:0}}
+
+.ms-skip {position:fixed;top:10px;left:10px;z-index:60;background:var(--paper);color:var(--ink);padding:10px 16px;border-radius:9px;transform:translateY(-160%)}
+.ms-skip:focus {transform:none}
+.ms-body>main:focus {outline:none}
+.ms-admin :is(button,input,select,a,[tabindex]) {scroll-margin-block:88px 16px}
+.ms-admin .ms-filters :is(input,select) {transition:border-color .15s}
+.ms-admin .ms-filters input::placeholder {color:var(--muted);opacity:1}
+.ms-admin .ms-search input {width:100%}
+.ms-admin .ms-search kbd {margin-left:auto}
+.ms-admin .ms-directory .ms-filters svg {pointer-events:none}
+.ms-admin .ms-directory .ms-filters label {min-width:min(220px,100%)}
+.ms-zero {display:grid;justify-items:center;gap:8px;padding:30px 14px;margin:14px 0;border-radius:12px;background:var(--base);color:var(--ink);text-align:center}
+.ms-zero svg {color:var(--accent);height:28px;width:28px}
+.ms-loading {margin-top:20px;color:var(--muted)}
+.ms-loading .ms-stats>div {height:125px;background:linear-gradient(110deg,var(--paper) 25%,var(--line) 45%,var(--paper) 65%);background-size:250% 100%;animation:ms-load 1.6s linear infinite}
+@keyframes ms-load {from{background-position:100% 0}to{background-position:-80% 0}}
+.ms-analytics .ms-breakdown {scrollbar-width:thin;padding-right:5px}
+.ms-analytics .ms-breakdown progress,.ms-bar progress {appearance:none;border:0;overflow:hidden;border-radius:8px;background:var(--line)}
+.ms-admin progress::-webkit-progress-bar {background:var(--line)}
+.ms-admin progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
+.ms-admin progress::-moz-progress-bar {background:var(--accent);border-radius:8px}
+@media(prefers-reduced-motion:reduce){
+  .ms-admin *,.ms-admin *::before,.ms-admin *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}

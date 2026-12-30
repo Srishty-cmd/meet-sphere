@@ -14,7 +14,7 @@
 .ms-filters { margin-bottom:20px }
 .ms-filters label { display:flex; align-items:center; position:relative; flex:1; min-width:180px; color:var(--muted) }
 .ms-filters svg { position:absolute; left:12px }
-.ms-filters input { padding-left:39px; width:100%; font-weight:450 }
+.ms-directory .ms-filters label input { padding-left:39px; min-width:0; width:100%; font-weight:450 }
 .ms-directory-table { overflow:auto }
 .ms-directory table { width:100%; text-align:left; font-size:13px }
 .ms-directory th { background:var(--base); font-weight:600; color:var(--muted) }

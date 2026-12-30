@@ -256,9 +256,24 @@ Anonymous feedback excludes identifying fields and receipts. Only an explicit an
 
 The admin action filter includes older account changes. Other historical actions have no role snapshot. The activity log covers actions that call record(), and writes are separate from the underlying changes. Reminder intervals are 1, 6, 12 or 24 hours with 24 as the default. Changing the window preserves existing reminders. Personal settings affect display only. The older full activity API remains available for compatibility. Production build, 34 API tests and 17 frontend tests passed. Fixed the initial activity loading crash. An earlier browser run overlapped a rebuild and timed out during participant login. All 14 Edge tests passed on the clean rerun.
 
+## Phase 12I - Admin testing and polish, changes 81-90
+
+81. Fixed overlapping icons and search text across Users, Events and Teams.
+82. Shortened the global search hint on narrow screens and stopped scanning after five matches.
+83. Added Skip to content and moved focus to dashboard sections and filtered events.
+84. Isolated mobile navigation from background controls and restored focus on dismissal.
+85. Returned focus to account and notification buttons after Escape.
+86. Named scrollable analytics regions and made them keyboard accessible.
+87. Removed low-contrast filter color transitions and matched progress bars to the theme.
+88. Added overview loading cards with reduced-motion support and improved empty states.
+89. Deferred loading Analytics, Feedback and Certificates until opened.
+90. Added layout, accessibility, keyboard and error recovery checks. The existing overview chart test now books a seat to exercise a populated chart.
+
+The initial automated scan flagged ratings panel keyboard access and transient Activity filter contrast. The focused rerun passed after fixes. The production build, 34 API tests, 17 frontend tests and all 16 Edge tests passed. Coverage includes nine dashboard sections at 1280px light and 320px dark in Edge. Automated checks cover serious and critical axe findings and horizontal overflow. Manual screen-reader and physical device testing remain outstanding.
+
 ## Next work and known gaps
 
-- Next implement 12I Admin testing and polish. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next plan the Core Member dashboard redesign around owned events, approved collaborations and requests for other teams. Preserve existing authorization rules. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

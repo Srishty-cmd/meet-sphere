@@ -32,8 +32,8 @@ function Trend({ data, metric }) {
   </ResponsiveContainer></div>;
 }
 
-function Breakdown({ items, max, unit='' }) {
-  return <div className="ms-breakdown">{items.map(({name,value},i) => <div key={i}>
+function Breakdown({ label, items, max, unit='' }) {
+  return <div className="ms-breakdown" role="region" aria-label={label} tabIndex={0}>{items.map(({name,value},i) => <div key={i}>
     <div className="ms-between"><span>{name}</span><b>{value}{unit}</b></div>
     <progress aria-label={name} max={max || 1} value={value}/>
   </div>)}</div>;
@@ -49,7 +49,7 @@ function Categories({ items, total }) {
   return <section className="ms-panel"><h2>Event categories</h2>
     <div className="ms-ring" style={{background:total ? 'conic-gradient('+slices.join(',')+')' : 'var(--line)'}}>
       <div><strong>{total}</strong>Scheduled</div></div>
-    <div className="ms-breakdown">{items.map(({name,value},i) => <div key={name} className="ms-between">
+    <div className="ms-breakdown" tabIndex={items.length ? 0 : undefined} role="region" aria-label="Category totals">{items.map(({name,value},i) => <div key={name} className="ms-between">
       <span><i style={{background:colors[i%colors.length]}}/>{name}</span><b>{value}</b></div>)}</div>
   </section>;
 }
@@ -82,15 +82,15 @@ function Results({ report }) {
       </section>
       <section className="ms-panel"><h2>Event completion</h2>
         <strong>{rate(c.completed,c.scheduled)}</strong>
-        <Breakdown items={[{name:'Completed',value:c.completed}]} max={c.scheduled}/>
+        <Breakdown label="Completed events" items={[{name:'Completed',value:c.completed}]} max={c.scheduled}/>
         <p>Out of {c.scheduled} scheduled events, including upcoming and cancelled events.</p>
         <small>Previous period　{rate(previous.completed,previous.scheduled)}</small>
       </section>
       <section className="ms-panel"><h2>Volunteer contributions</h2><p>Hours by verification date</p>
-        {volunteers.length ? <Breakdown items={volunteers} max={volunteers[0].value} unit=" h"/> : <p>No hours verified in this period.</p>}
+        {volunteers.length ? <Breakdown label="Verified hours by volunteer" items={volunteers} max={volunteers[0].value} unit=" h"/> : <p>No hours verified in this period.</p>}
       </section>
       <section className="ms-panel"><h2>Feedback ratings</h2><p>{ratings} ratings by event start date</p>
-        <Breakdown items={stars.map((value,i) => ({name:(i+1)+' ★',value})).reverse()} max={ratings}/>
+        <Breakdown label="Ratings by star count" items={stars.map((value,i) => ({name:(i+1)+' ★',value})).reverse()} max={ratings}/>
       </section>
     </div>
   </>;

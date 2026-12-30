@@ -13,6 +13,10 @@ test('admin navigation, directory search, inbox, responsive theme and logout', a
     title: 'Design meetup', date: '2037-03-14T09:00:00Z', location: 'Studio', category: 'Design', description: 'Systems and typography',
   } });
   expect(event.status()).toBe(201);
+  const booking = await request.post('/api/events/join/'+(await event.json())._id,{
+    headers:{Authorization:'Bearer '+await login(USERS.attendee)},
+  });
+  expect(booking.ok()).toBeTruthy();
   await page.goto('/login');
   await page.getByLabel('Email Address').fill(USERS.admin.email);
   await page.getByPlaceholder('Enter your password').fill(PASSWORD);

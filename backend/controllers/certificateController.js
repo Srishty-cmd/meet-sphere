@@ -1,15 +1,8 @@
-﻿const mongoose = require('mongoose');
+const Certificate = require('../models/Certificate');
 const { randomUUID } = require('node:crypto');
 const Event = require('../models/Event');
 const { endOf } = require('../utils/eventTime');
 const { certificatePdf } = require('../utils/certificatePdf');
-
-const schema = new mongoose.Schema({
-  code: { type: String, unique: true }, recipient: mongoose.ObjectId, event: mongoose.ObjectId,
-  name: String, title: String, dateLabel: String, kind: String,
-}, { timestamps: true });
-schema.index({ recipient: 1, event: 1 }, { unique: true });
-const Certificate = mongoose.model('Certificate', schema);
 
 function eligible(event, user) {
   if (endOf(event) > new Date()) return null;
@@ -45,6 +38,7 @@ async function download(req, res) {
   const item = await Certificate.findOne({ code: req.params.code, recipient: req.user._id });
   if (!item) return res.status(404).json({ message: 'Certificate unavailable' });
   const data = await certificatePdf(item);
+  await Certificate.updateOne({ _id:item._id }, { $inc:{ downloads:1 }, $max:{ lastDownloadedAt:new Date() } });
   res.set('Cache-Control', 'private, no-store').attachment('MeetSphere-' + item.code + '.pdf').send(data);
 }
 

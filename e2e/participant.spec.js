@@ -1,7 +1,7 @@
 ﻿const { test, expect } = require('@playwright/test');
 const { USERS, PASSWORD } = require('./constants');
 
-test('adjacent registrations, saved events, attendance history, feedback and certificate', async ({ page, request }) => {
+test('adjacent registrations, saved events, attendance history, feedback and certificate', async ({ page, request, browser }) => {
   const login = async user => {
     const response = await request.post('/api/auth/login', { data: { email: user.email, password: PASSWORD } });
     return { Authorization: 'Bearer ' + (await response.json()).token };
@@ -69,4 +69,27 @@ test('adjacent registrations, saved events, attendance history, feedback and cer
   expect(pdf.header).toBe('%PDF-');
   const verify = await request.get(await award.getByText('Verify').getAttribute('href'));
   expect(await verify.text()).toContain('Verified certificate');
+  const review = await browser.newPage();
+  await review.goto(new URL('/login',page.url()).href);
+  await review.getByLabel('Email Address').fill(USERS.admin.email);
+  await review.getByPlaceholder('Enter your password').fill(PASSWORD);
+  await review.getByRole('button',{name:'Login to your space'}).click();
+  await review.getByRole('link',{name:'Feedback',exact:true}).click();
+  await review.getByLabel('Feedback event').selectOption(items[0]._id);
+  await expect(review.locator('.ms-records article')).toContainText('Anonymous');
+  await review.getByRole('button',{name:'Analyze event feedback'}).click();
+  await expect(review.locator('.ms-analysis')).toContainText('1 positive');
+  await review.screenshot({path:test.info().outputPath('feedback.png')});
+  await review.getByLabel('Filter ratings').selectOption('1');
+  await expect(review.getByText('No matching records.')).toBeVisible();
+  await review.getByRole('link',{name:'Certificates',exact:true}).click();
+  await review.getByLabel('Search certificates').fill(items[0].title);
+  await review.getByLabel('Download status').selectOption('downloaded');
+  const issued = review.locator('.ms-records article',{hasText:items[0].title});
+  await expect(issued).toContainText('1 PDF request');
+  await expect(issued.getByText('Verify')).toHaveAttribute('href',await award.getByText('Verify').getAttribute('href'));
+  await review.setViewportSize({width:375,height:812});
+  await expect.poll(() => review.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await review.screenshot({path:test.info().outputPath('register.png'),fullPage:true});
+  await review.close();
 });

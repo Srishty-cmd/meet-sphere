@@ -1169,3 +1169,35 @@ test('admin analytics isolates event activity, UTC comparisons, rosters and repo
   assert.doesNotMatch(csv,/Hidden comment|@example/);
   assert.equal((await (await get(url+'&format=pdf')).text()).slice(0,5),'%PDF-');
 });
+
+test('admin review preserves anonymous feedback and tracks private certificate delivery', async () => {
+  const get = (path,user=admin) => request('/api/admin/'+path,{user});
+  for (const path of ['feedback','certificates']) {
+    assert.equal((await get(path,owner)).status,403);
+    assert.equal((await get(path+'?page=0')).status,400);
+  }
+  assert.equal((await get('feedback?rating=6')).status,400);
+  assert.equal((await get('certificates?kind=unknown')).status,400);
+  const item = await Event.create({title:'Records (Lab)',date:'2020-01-01',createdBy:owner._id,
+    category:'Test',description:'Review',location:'Lab',checkIns:[{user:attendee._id}]});
+  await request('/api/events/'+item.id+'/feedback',{user:attendee,method:'POST',body:{rating:3,comment:'Useful'}});
+  const url = 'feedback?event='+item.id;
+  const data = await (await get(url)).json();
+  assert.deepEqual(data.rows,[{rating:3,comment:'Useful',author:null,title:item.title}]);
+  assert.equal(data.average,3);
+  const filtered = await (await get(url+'&rating=5')).json();
+  assert.equal(filtered.matched,0);
+  assert.equal(filtered.total,1);
+  const base = '/api/events/certificates';
+  const [record] = (await (await request(base,{user:attendee})).json()).filter(r => r.title === item.title);
+  const search = 'certificates?q='+encodeURIComponent(item.title)+'&kind=Participation';
+  assert.equal((await (await get(search+'&status=untracked')).json()).matched,1);
+  const pdf = base+'/'+record.code+'/pdf';
+  assert.equal((await request(pdf,{user:admin})).status,404);
+  assert.equal((await request(pdf,{user:attendee})).status,200);
+  const result = await (await get('certificates?q='+record.code+'&status=downloaded')).json();
+  assert.equal(result.matched,1);
+  assert.equal(result.rows[0].downloads,1);
+  assert.ok(result.rows[0].lastDownloadedAt);
+  assert.equal(result.rows[0].recipient,undefined);
+});

@@ -1,3 +1,4 @@
+import Records from './Records';
 import Analytics from './Analytics';
 import TeamDirectory from './TeamDirectory';
 import EventDirectory from './EventDirectory';
@@ -5,7 +6,7 @@ import UserDirectory from './UserDirectory';
 import Overview from './Overview';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, ChartNoAxesCombined, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
+import { Award, Star, Bell, ChartNoAxesCombined, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
   LogOut, Menu, MessageSquare, Moon, Orbit, PanelLeft, Search, Sun, UserRound, Users, UsersRound, X } from 'lucide-react';
 import axios from 'axios';
 import { authHeaders } from '../session';
@@ -22,6 +23,8 @@ const navigation = [
   ['Event prep', ClipboardList, '/event-prep'],
   ['Chatbox', MessageSquare, '/chatbox'],
   ['Analytics', ChartNoAxesCombined, '/dashboard?view=analytics'],
+  ['Feedback', Star, '/dashboard?view=feedback'],
+  ['Certificates', Award, '/dashboard?view=certificates'],
   ['Activity log', History, '/dashboard?view=activity'],
   ['Profile', UserRound, '/profile'],
 ];
@@ -154,6 +157,7 @@ export default function AdminShell({ user, events, teams, version, dark, toggleT
       <main>
         {path !== '/dashboard' ? children : section === 'events' ?
           <EventDirectory selected={params.get('event')} teams={teams} user={user}/>
+        : ['feedback','certificates'].includes(section) ? <Records key={section} section={section} version={version}/>
         : section === 'analytics' ? <Analytics version={version} events={events}/>
         : section === 'teams' ? <TeamDirectory version={version} user={user}/>
         : section === 'users' ?

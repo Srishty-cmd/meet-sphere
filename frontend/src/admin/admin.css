@@ -121,3 +121,32 @@
 .ms-breakdown progress {width:100%;height:9px;accent-color:#685fe3;display:block;margin:6px 0 12px}
 @media(max-width:1050px){.ms-analytics .ms-grid {grid-template-columns:minmax(0,1fr)}}
 @media(max-width:610px){.ms-analytics .ms-stats {grid-template-columns:repeat(2,minmax(0,1fr))}.ms-analytics .ms-stats>* {padding:12px}}
+
+.ms-records {overflow-wrap:anywhere}
+.ms-records .ms-filters,.ms-records button,.ms-records article a {display:flex;align-items:center;gap:8px}
+.ms-records .ms-filters {flex-wrap:wrap;margin:22px 0}
+.ms-records .ms-filters select {max-width:min(100%,420px)}
+.ms-records button {border-radius:8px;padding:7px 12px;color:var(--accent);font-weight:600}
+.ms-records button:hover,.ms-records button[aria-pressed=true] {background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.ms-records button:disabled {opacity:.5}
+.ms-records p,.ms-records small {color:var(--muted);font-size:13px}
+.ms-records article p,.ms-analysis {white-space:pre-wrap}
+.ms-records .ms-panel h2,.ms-records article p,.ms-analysis p {margin-bottom:8px}
+.ms-records .ms-panel article>div:first-child {flex:1 1 255px}
+.ms-records article small {display:block;font-size:12px}
+.ms-records .ms-stars,.ms-review button span {color:var(--accent)}
+.ms-records .ms-stats {grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px}
+.ms-records .ms-stats strong {display:block;margin-top:8px}
+.ms-review {display:grid;grid-template-columns:1fr 2fr;gap:22px;align-items:center}
+.ms-review strong {font-size:42px;letter-spacing:-.04em}
+.ms-review button[aria-pressed] {width:100%;padding:5px 10px;display:grid;grid-template-columns:34px 1fr 38px;text-align:left;color:var(--ink)}
+.ms-review button b {text-align:right}
+.ms-review progress {width:100%;height:10px;accent-color:#685fe3}
+.ms-analysis {grid-column:1/-1;border-top:1px solid var(--line);padding-top:14px}
+.ms-analysis button {background:#5147d8;color:white;margin-bottom:10px}
+.ms-analysis button:hover {background:#4138bb}
+@media(max-width:650px){.ms-review,.ms-records .ms-stats {grid-template-columns:minmax(0,1fr)}.ms-records .ms-stats section {display:flex;justify-content:space-between;align-items:center;padding:8px 15px}.ms-records .ms-stats strong {margin:0}}
+.ms-review progress {appearance:none;border:none;border-radius:6px;overflow:hidden;background:var(--line)}
+.ms-review progress::-webkit-progress-bar {background:var(--line)}
+.ms-review progress::-webkit-progress-value {background:#685fe3;border-radius:6px}
+.ms-review progress::-moz-progress-bar {background:#685fe3;border-radius:6px}

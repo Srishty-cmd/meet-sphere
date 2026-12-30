@@ -226,9 +226,24 @@ The team directory fetches records for all events and filters locally. It reload
 
 Reports query current records on demand. Event scope hides platform signup totals. Undated historical bookings are absent from growth charts. Event outcomes use current rosters and start dates, including archived records. Completion divides finished events by all scheduled events in range. Feedback has no submission timestamp. For larger datasets, replace in-memory aggregation with indexed database queries. The production build, 31 API tests, 17 frontend tests and all 13 Edge tests passed. Visually checked a rendered one-page PDF.
 
+## Phase 12G - Admin feedback and certificates, changes 61-70
+
+61. Admin feedback directory with paginated comments.
+62. Completed event selector, including archived events.
+63. Average score and rating distribution.
+64. Star filters that keep the overall average visible.
+65. On-demand event analysis with the existing Gemini or local summary.
+66. Certificate register with immutable issue details.
+67. Search by recipient, event title or verification code.
+68. Certificate type and download status filters.
+69. Recipient PDF request count and most recent request time.
+70. Verification links to the original public certificate record.
+
+Anonymous feedback excludes identifying fields and receipts. Only an explicit analysis request can send comment excerpts to Gemini. Eligible users still issue certificates by opening Profile. Admins can verify other users' records but cannot download their PDFs. Tracking starts with this release and counts generated PDFs, without confirming a file save. Production build, 32 API tests, 17 frontend tests and all 13 Edge tests passed. Rebuilt and reran frontend tests and the participant-to-admin Edge scenario after final label and chart styling changes.
+
 ## Next work and known gaps
 
-- Next implement 12G feedback and certificate management. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12H activity and settings. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

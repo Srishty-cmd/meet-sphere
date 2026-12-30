@@ -1,10 +1,11 @@
+import Analytics from './Analytics';
 import TeamDirectory from './TeamDirectory';
 import EventDirectory from './EventDirectory';
 import UserDirectory from './UserDirectory';
 import Overview from './Overview';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
+import { Bell, ChartNoAxesCombined, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
   LogOut, Menu, MessageSquare, Moon, Orbit, PanelLeft, Search, Sun, UserRound, Users, UsersRound, X } from 'lucide-react';
 import axios from 'axios';
 import { authHeaders } from '../session';
@@ -20,6 +21,7 @@ const navigation = [
   ['Create event', CirclePlus, '/create'],
   ['Event prep', ClipboardList, '/event-prep'],
   ['Chatbox', MessageSquare, '/chatbox'],
+  ['Analytics', ChartNoAxesCombined, '/dashboard?view=analytics'],
   ['Activity log', History, '/dashboard?view=activity'],
   ['Profile', UserRound, '/profile'],
 ];
@@ -130,7 +132,7 @@ export default function AdminShell({ user, events, teams, version, dark, toggleT
       <div className="ms-brand"><Orbit size={30}/><span>MeetSphere</span>
         <button className="ms-mobile" aria-label="Close menu" onClick={() => expand(false)}><X/></button></div>
       <nav aria-label="Administration">{navigation.map(([name, Icon, href], i) =>
-        <div key={href}>{[0,1,4,7].includes(i) && <small>{{0:'Workspace',1:'Management',4:'Tools',7:'System'}[i]}</small>}
+        <div key={href}>{[0,1,4,7].includes(i) && <small>{{0:'Workspace',1:'Management',4:'Tools',7:'Insights & settings'}[i]}</small>}
           <Link to={href} title={name} aria-label={name} aria-current={current === href ? 'page' : undefined}>
             <Icon/><span>{name}</span></Link></div>)}</nav>
       <button className="ms-exit" onClick={logout} aria-label="Sign out"><LogOut/><span>Sign out</span></button>
@@ -152,6 +154,7 @@ export default function AdminShell({ user, events, teams, version, dark, toggleT
       <main>
         {path !== '/dashboard' ? children : section === 'events' ?
           <EventDirectory selected={params.get('event')} teams={teams} user={user}/>
+        : section === 'analytics' ? <Analytics version={version} events={events}/>
         : section === 'teams' ? <TeamDirectory version={version} user={user}/>
         : section === 'users' ?
           <UserDirectory selected={selected} user={user} version={version}/>

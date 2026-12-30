@@ -1143,3 +1143,29 @@ test('admin teams isolate escalations, retain decisions across reapplications an
   await Event.updateOne({_id:item.id},{archivedAt:new Date()});
   assert.equal((await action(second,'remove',admin)).status,409);
 });
+
+test('admin analytics isolates event activity, UTC comparisons, rosters and reports', async () => {
+  const path = '/api/admin/analytics?from=2020-03-01&to=2020-03-02';
+  const get = url => request(url,{user:admin});
+  assert.equal((await request(path,{user:owner})).status,403);
+  for (const query of ['&event=bad','&format=x','&from=bad']) assert.equal((await get(path+query)).status,400);
+  assert.equal((await get(path.replace('03-01','02-30'))).status,400);
+  const item = await Event.create({title:'=Unsafe',category:'Workshop',location:'Hall',description:'Analytics',
+    createdBy:owner._id,date:'2020-03-01', participants:[owner._id,attendee._id,attendee._id],
+    checkIns:[{user:owner._id},{user:attendee._id},{user:attendee._id}],
+    bookingDays:{'2020-02-29':2,'2020-03-02':3,'2020-03-03':4},
+    work:{assignments:[{state:'Completed',hours:2.5,completedAt:'2020-03-02',assignee:owner._id}]}});
+  await require('../models/Feedback').create({event:item._id,rating:4,comment:'Hidden comment',receipt:randomUUID()});
+  const url = path+'&event='+item.id;
+  const r = await (await get(url)).json();
+  assert.equal(r.previousFrom,'2020-02-28');
+  assert.equal(r.previous.bookings,2);
+  assert.deepEqual(r.current,{events:0,bookings:3,hours:2.5,scheduled:1,completed:1,registered:1,attended:1});
+  assert.deepEqual(r.stars,[0,0,0,1,0]);
+  assert.equal(r.series.length,2);
+  assert.equal(r.volunteers[0].value,2.5);
+  const csv = await (await get(url+'&format=csv')).text();
+  assert.match(csv, /'=Unsafe/);
+  assert.doesNotMatch(csv,/Hidden comment|@example/);
+  assert.equal((await (await get(url+'&format=pdf')).text()).slice(0,5),'%PDF-');
+});

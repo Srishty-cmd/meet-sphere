@@ -211,9 +211,24 @@ The directory filters and paginates the overview records in the browser. Move ev
 
 The team directory fetches records for all events and filters locally. It reloads on relevant socket notifications and every 30 seconds while visible. Legacy records only show the latest available state. Existing event-level Admin permissions remain intact. The queue reserves routine decisions for the organizer. Keep decision history private in all future event projections. Production build, 30 API tests, 17 frontend tests and all 12 Edge tests passed.
 
+## Phase 12F - Analytics and reports, changes 51-60
+
+51. Admin-only analytics endpoint and navigation.
+52. UTC presets, custom ranges and event selection.
+53. Equal-length previous period comparisons.
+54. Growth chart for users, events and dated bookings.
+55. Completed event registrations and unique attendance.
+56. Scheduled event categories and completion rate.
+57. Volunteer hours by verification date.
+58. Aggregate star ratings by event date without comments or author details.
+59. CSV with trend data and spreadsheet formula protection.
+60. Printable PDF summary with comparison and feedback distribution.
+
+Reports query current records on demand. Event scope hides platform signup totals. Undated historical bookings are absent from growth charts. Event outcomes use current rosters and start dates, including archived records. Completion divides finished events by all scheduled events in range. Feedback has no submission timestamp. For larger datasets, replace in-memory aggregation with indexed database queries. The production build, 31 API tests, 17 frontend tests and all 13 Edge tests passed. Visually checked a rendered one-page PDF.
+
 ## Next work and known gaps
 
-- Next implement 12F analytics and reporting. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12G feedback and certificate management. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

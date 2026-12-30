@@ -5,6 +5,7 @@ const { protect, adminOnly } = require('../middleware/authMiddleware');
 const router = express.Router();
 
 router.use(protect, adminOnly);
+router.get('/analytics', require('../controllers/adminAnalytics'));
 router.get('/teams', require('../controllers/adminTeams'));
 router.get('/overview', require('../controllers/adminOverview'));
 router.param('id', require('../middleware/validateId'));

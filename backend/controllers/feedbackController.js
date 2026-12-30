@@ -1,18 +1,10 @@
-﻿const mongoose = require('mongoose');
+const Feedback = require('../models/Feedback');
 const { createHmac } = require('node:crypto');
 const { JWT_SECRET } = require('../config/env');
 const { canManageResource } = require('../utils/roles');
 const { endOf } = require('../utils/eventTime');
 const { hasGeminiKey, callGeminiChat } = require('../utils/geminiClient');
 const Event = require('../models/Event');
-
-const schema = new mongoose.Schema({
-  event: mongoose.ObjectId,
-  receipt: { type: String, select: false, unique: true },
-  rating: Number, comment: String, author: String,
-});
-schema.index({ event: 1 });
-const Feedback = mongoose.model('Feedback', schema);
 
 async function access(req, res, next) {
   const event = await Event.findById(req.params.id).select('cancelledAt date durationMinutes createdBy checkIns');

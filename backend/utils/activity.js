@@ -2,7 +2,7 @@
 const { notifyTeam } = require('./socketHub');
 
 const schema = new mongoose.Schema({
-  event: mongoose.ObjectId, title: String, actor: String, actorId: mongoose.ObjectId, action: String,
+  event: mongoose.ObjectId, title: String, actor: String, actorRole: String, actorId: mongoose.ObjectId, action: String,
   recipients: [mongoose.ObjectId], readBy: [mongoose.ObjectId], reminder: String,
 }, { timestamps: true });
 schema.index({ event: 1, createdAt: -1 });
@@ -14,7 +14,7 @@ async function record(event, user, action, ids, reminder) {
   const recipients = [...new Set(ids.filter(Boolean).map(String))];
   const actor = user?.name || 'MeetSphere';
   try {
-    await Activity.create({ event: event._id, title: event.title, actor, actorId: user?._id, action,
+    await Activity.create({ event: event._id, title: event.title, actor, actorRole: user?.role, actorId: user?._id, action,
       recipients, readBy: user ? [user._id] : [], reminder });
   } catch (err) {
     if (reminder && err.code === 11000) return;
@@ -27,7 +27,8 @@ async function remind() {
   const Event = require('../models/Event');
   const now = new Date();
   const User = require('../models/User');
-  const upcoming = await Event.find({ cancelledAt:null, archivedAt:null, date: { $gt: now, $lte: new Date(now.getTime() + 86400000) } })
+  const hours = await require('../models/Platform').hours();
+  const upcoming = await Event.find({ cancelledAt:null, archivedAt:null, date: { $gt: now, $lte: new Date(now.getTime() + hours * 3600000) } })
     .select('title date participants');
   for (const event of upcoming) {
     const people = await User.find({ role: 'participant', $or: [
@@ -37,7 +38,7 @@ async function remind() {
     const sent = new Set(await Activity.distinct('reminder', { event: event._id, reminder: { $exists: true } }));
     for (const person of people) {
       if (!sent.has(key(person.id))) {
-        await record(event, null, 'Starts within 24 hours. Check your dashboard for registration details.', [person._id], key(person.id));
+        await record(event, null, 'Starts within ' + hours + (hours === 1 ? ' hour' : ' hours') + '. Check your dashboard for registration details.', [person._id], key(person.id));
       }
     }
   }

@@ -5,6 +5,11 @@ const { protect, adminOnly } = require('../middleware/authMiddleware');
 const router = express.Router();
 
 router.use(protect, adminOnly);
+const workspace = require('../controllers/adminWorkspace');
+router.get('/activity', workspace.activity);
+router.get('/settings', workspace.settings);
+router.patch('/preferences', workspace.preferences);
+router.patch('/reminders', workspace.reminders);
 const records = require('../controllers/adminRecords');
 router.get('/feedback', records.feedback);
 router.get('/certificates', records.certificates);

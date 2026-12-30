@@ -18,6 +18,7 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    adminPreferences: { type: new mongoose.Schema({ days:Number, refresh:Number, badge:Boolean, unreadOnly:Boolean }, { _id:false }), select:false },
     suspended: { type: Boolean, default: false, select: false },
     sessionVersion: { type: Number, default: 0, select: false },
     role: {

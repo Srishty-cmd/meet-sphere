@@ -88,16 +88,19 @@ function EventList({ data, filter, reset }) {
   </section>;
 }
 
-export default function Overview({ version }) {
-  const [days, change] = useState(30);
+export default function Overview({ version, preferences }) {
+  const [override, change] = useState(null);
+  const days = override ?? preferences?.days ?? 30;
+  const interval = preferences?.refresh ?? 60;
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   const [refresh, update] = useState(0);
   const [filter, select] = useState('upcoming');
   useEffect(() => {
-    const timer = setInterval(() => { if (!document.hidden) update(n => n+1); }, 60000);
+    if (!interval) return;
+    const timer = setInterval(() => { if (!document.hidden) update(n => n+1); }, interval*1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [interval]);
   useEffect(() => {
     const controller = new AbortController();
     axios.get(API_BASE + '/api/admin/overview?days=' + days, { headers:authHeaders(), signal:controller.signal })

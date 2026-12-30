@@ -241,9 +241,24 @@ Reports query current records on demand. Event scope hides platform signup total
 
 Anonymous feedback excludes identifying fields and receipts. Only an explicit analysis request can send comment excerpts to Gemini. Eligible users still issue certificates by opening Profile. Admins can verify other users' records but cannot download their PDFs. Tracking starts with this release and counts generated PDFs, without confirming a file save. Production build, 32 API tests, 17 frontend tests and all 13 Edge tests passed. Rebuilt and reran frontend tests and the participant-to-admin Edge scenario after final label and chart styling changes.
 
+## Phase 12H - Activity and settings, changes 71-80
+
+71. Server-side activity pagination in groups of 20.
+72. Title, action and actor search.
+73. Category and inclusive UTC date filters.
+74. Actor role snapshots for new records and an admin action filter.
+75. JSON export of the visible activity page.
+76. Account-specific settings stored separately from public profile data.
+77. Default registration chart range.
+78. Overview refresh interval including a manual option.
+79. Unread badge and unread-only inbox preferences.
+80. Shared participant reminder window with logged changes.
+
+The admin action filter includes older account changes. Other historical actions have no role snapshot. The activity log covers actions that call record(), and writes are separate from the underlying changes. Reminder intervals are 1, 6, 12 or 24 hours with 24 as the default. Changing the window preserves existing reminders. Personal settings affect display only. The older full activity API remains available for compatibility. Production build, 34 API tests and 17 frontend tests passed. Fixed the initial activity loading crash. An earlier browser run overlapped a rebuild and timed out during participant login. All 14 Edge tests passed on the clean rerun.
+
 ## Next work and known gaps
 
-- Next implement 12H activity and settings. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12I Admin testing and polish. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.

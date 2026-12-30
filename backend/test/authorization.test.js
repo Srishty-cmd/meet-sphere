@@ -1201,3 +1201,57 @@ test('admin review preserves anonymous feedback and tracks private certificate d
   assert.ok(result.rows[0].lastDownloadedAt);
   assert.equal(result.rows[0].recipient,undefined);
 });
+
+test('admin settings isolate preferences and audit changes to scheduled reminders', async () => {
+  const api = (path,body,user=admin) => request('/api/admin/'+path,{user,method:body ? 'PATCH':'GET',body});
+  const opts = {days:7,refresh:0,badge:false,unreadOnly:true};
+  for (const [path,body] of [['activity'],['settings'],['preferences',opts],['reminders',{reminderHours:1}]]) {
+    assert.equal((await api(path,body,owner)).status,403);
+  }
+  assert.equal((await api('preferences',{...opts,days:2})).status,400);
+  assert.equal((await api('preferences',opts)).status,200);
+  assert.deepEqual((await (await api('settings')).json()).preferences,opts);
+  const second = await User.create({name:'Another admin',email:'workspace@example.test',role:'admin',password:'fixture'});
+  assert.equal((await (await api('settings',undefined,second)).json()).preferences.days,30);
+  assert.equal((await api('reminders',{reminderHours:0})).status,400);
+  const item = await Event.create({title:'Reminder window',date:new Date(Date.now()+3*3600000),createdBy:owner._id,
+    category:'Test',description:'Window',location:'Lab',participants:[attendee._id]});
+  const {remind,Activity} = require('../utils/activity');
+  await api('reminders',{reminderHours:1});
+  assert.equal((await (await api('settings',undefined,second)).json()).reminderHours,1);
+  await remind();
+  assert.equal(await Activity.countDocuments({event:item._id}),0);
+  await api('reminders',{reminderHours:6});
+  await remind();
+  await remind();
+  assert.equal(await Activity.countDocuments({event:item._id}),1);
+  const log = await (await api('activity?type=admin&q=1h%20to%206h&actor='+encodeURIComponent(admin.name))).json();
+  assert.equal(log.total,1);
+  assert.equal(log.rows[0].actorRole,'admin');
+  assert.equal(log.rows[0].recipients,undefined);
+  assert.equal((await (await api('activity?type=settings&q=%5B')).json()).total,0);
+  for (const query of ['page=0','type=toString','from=2026-02-30','from=2026-02-01&to=2026-01-01']) {
+    assert.equal((await api('activity?'+query)).status,400);
+  }
+  await api('reminders',{reminderHours:24});
+});
+
+test('activity pagination handles UTC boundaries and omits private notification fields', async () => {
+  const { Activity } = require('../utils/activity');
+  const day = Date.parse('2025-03-01');
+  const rows = Array.from({length:21},(_,i) => ({
+    title:'Paging [fixture]', actor:'Former organizer', action:'Change '+i,
+    createdAt:new Date(day+i), recipients:[owner._id], readBy:[owner._id],
+  }));
+  await Activity.insertMany([...rows,
+    {...rows[0],createdAt:new Date(day-1)}, {...rows[0],createdAt:new Date(day+86400000)}]);
+  const list = async page => (await request('/api/admin/activity?q=%5Bfixture%5D&from=2025-03-01&to=2025-03-01&page='+page,{user:admin})).json();
+  const first = await list(1), second = await list(2);
+  assert.equal(first.total,21);
+  assert.equal(first.rows.length,20);
+  assert.equal(first.rows[0].action,'Change 20');
+  assert.equal(second.rows.length,1);
+  assert.equal(second.rows[0].action,'Change 0');
+  assert.equal(first.rows[0].readBy,undefined);
+  assert.equal(first.rows[0].actorRole,undefined);
+});

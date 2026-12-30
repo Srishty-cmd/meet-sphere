@@ -1,3 +1,4 @@
+import { ActivityLog, Settings, useWorkspace } from './Workspace';
 import Records from './Records';
 import Analytics from './Analytics';
 import TeamDirectory from './TeamDirectory';
@@ -6,7 +7,7 @@ import UserDirectory from './UserDirectory';
 import Overview from './Overview';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Award, Star, Bell, ChartNoAxesCombined, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
+import { Settings2, Award, Star, Bell, ChartNoAxesCombined, CalendarDays, ChevronDown, CirclePlus, ClipboardList, History, LayoutDashboard,
   LogOut, Menu, MessageSquare, Moon, Orbit, PanelLeft, Search, Sun, UserRound, Users, UsersRound, X } from 'lucide-react';
 import axios from 'axios';
 import { authHeaders } from '../session';
@@ -26,6 +27,7 @@ const navigation = [
   ['Feedback', Star, '/dashboard?view=feedback'],
   ['Certificates', Award, '/dashboard?view=certificates'],
   ['Activity log', History, '/dashboard?view=activity'],
+  ['Settings', Settings2, '/dashboard?view=settings'],
   ['Profile', UserRound, '/profile'],
 ];
 const initials = name => name.split(' ').map(n => n[0]).join('').slice(0,2).toUpperCase();
@@ -117,7 +119,9 @@ export default function AdminShell({ user, events, teams, version, dark, toggleT
   const [pop, setPop] = useState('');
   const header = useRef(null);
   const inbox = useRows('events/inbox', version);
-  const activity = useRows(section === 'activity' ? 'events/activity' : '', version);
+  const workspace = useWorkspace(user._id || user.email);
+  const prefs = workspace.preferences;
+  const alerts = prefs?.unreadOnly ? {...inbox,rows:inbox.rows.filter(i => !i.read)} : inbox;
   useEffect(() => { expand(false); setPop(''); }, [location]);
   useEffect(() => {
     const outside = e => { if (!header.current?.contains(e.target)) setPop(''); };
@@ -147,8 +151,8 @@ export default function AdminShell({ user, events, teams, version, dark, toggleT
         <SearchBox open={pop === 'search'} show={() => setPop('search')} close={() => setPop('')} version={version} events={events}/>
         <button aria-label={dark ? 'Light mode' : 'Dark mode'} onClick={() => { setPop(''); toggleTheme(); }}>{dark ? <Sun/> : <Moon/>}</button>
         <button className="ms-bell" aria-label={'Notifications, ' + unread + ' unread'} aria-expanded={pop === 'alerts'} onClick={() => toggle('alerts')}>
-          <Bell/>{unread > 0 && <b>{unread}</b>}</button>
-        {pop === 'alerts' && <Notifications data={inbox}/>}
+          <Bell/>{prefs?.badge !== false && unread > 0 && <b>{unread}</b>}</button>
+        {pop === 'alerts' && <Notifications data={alerts}/>}
         <button className="ms-account" aria-label="Account menu" aria-expanded={pop === 'profile'} onClick={() => toggle('profile')}>
           <b>{initials(user.name)}</b><span>{user.name}<small>Administrator</small></span><ChevronDown/></button>
         {pop === 'profile' && <section className="ms-pop"><strong>{user.email}</strong>
@@ -162,10 +166,9 @@ export default function AdminShell({ user, events, teams, version, dark, toggleT
         : section === 'teams' ? <TeamDirectory version={version} user={user}/>
         : section === 'users' ?
           <UserDirectory selected={selected} user={user} version={version}/>
-        : section === 'activity' ? <>
-          <h1>Activity log</h1><section className="ms-panel"><Rows data={activity}>{activity.rows.map(r =>
-            <article key={r._id}><strong>{r.title}</strong><p>{r.actor} · {r.action} · {new Date(r.createdAt).toLocaleString()}</p></article>)}</Rows></section>
-        </> : <Overview version={version}/> }
+        : section === 'activity' ? <ActivityLog version={version}/>
+        : section === 'settings' ? <Settings workspace={workspace}/>
+        : <Overview version={version} preferences={prefs}/> }
       </main>
     </div>
   </div>;

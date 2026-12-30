@@ -1090,3 +1090,56 @@ test('admin events preserve closed rosters and release cancelled time slots', as
   const inbox = await (await request('/api/events/inbox',{user:queued})).json();
   assert.ok(inbox.some(r=>r.action.includes('Room closed')));
 });
+
+test('admin teams isolate escalations, retain decisions across reapplications and flag suspended owners', async () => {
+  const [organizer, candidate, helper] = await User.create(['core','core','volunteer'].map((role,i) => ({
+    role, name:'Monitor '+i, email:'monitor'+i+'@example.test', password:'unused',
+  })));
+  const item = await Event.create({ createdBy:organizer._id, title:'Arts team', category:'Art', description:'Setup',
+    date:new Date('2042-02-03'), location:'Lab' });
+  const base = '/api/events/'+item.id;
+  const action = (row, op, user, body={}) => request(base+'/requests/'+row._id+'/'+op,{ user,method:'PATCH',body });
+  const apply = async user => (await request(base+'/requests',{user,method:'POST',body:{availability:'Evening'}})).json();
+  const overview = async () => (await (await request('/api/admin/teams',{user:admin})).json()).find(e=>e.id===item.id);
+  assert.equal((await request('/api/admin/teams',{user:organizer})).status,403);
+  const first = await apply(candidate);
+  const second = await apply(helper);
+  const note = 'Private review message';
+  assert.equal((await action(first,'escalate',helper,{note})).status,409);
+  assert.equal((await action(first,'escalate',candidate,{note:''})).status,400);
+  assert.equal((await action(first,'escalate',candidate,{note})).status,200);
+  assert.equal((await action(first,'escalate',candidate,{note})).status,409);
+  const directory = await overview();
+  assert.equal(directory.requests.length,2);
+  assert.equal((await action(first,'approve',admin,{version:directory.version-1})).status,409);
+  assert.equal(directory.requests.find(r=>r.kind==='core').escalationNote,note);
+  assert.equal((await (await request('/api/events/team-overview',{user:organizer})).text()).includes(note),false);
+  assert.equal((await action(first,'reject',admin,{decision:'Try again'})).status,200);
+  const next = await apply(candidate);
+  assert.equal((await action(first,'approve',admin)).status,404);
+  assert.equal((await action(next,'approve',organizer)).status,200);
+  assert.equal((await action(second,'approve',organizer)).status,200);
+  const ready = await overview();
+  assert.equal(ready.members.length,2);
+  assert.equal(ready.requests.length,0);
+  assert.equal(ready.history.length,3);
+  assert.equal(ready.history.find(d=>d.status==='rejected').note,'Try again');
+  assert.equal((await request(base+'/work/offer',{user:organizer,method:'POST',body:{to:candidate.id,version:ready.version}})).status,200);
+  assert.equal((await overview()).transfer.name,candidate.name);
+  assert.equal((await action(next,'remove',admin,{decision:'Conflict'})).status,200);
+  assert.equal((await overview()).transfer,null);
+  assert.equal((await overview()).history.find(d=>d.status==='removed').note,'Conflict');
+  const publicView = await (await request(base)).json();
+  assert.equal(publicView.teamDecisions,undefined);
+  assert.equal(publicView.teamRequests,undefined);
+  await User.updateOne({_id:organizer._id},{suspended:true});
+  assert.equal((await overview()).issue,'Suspended owner');
+  const problem = await overview();
+  assert.equal((await request(base+'/work/recover',{user:admin,method:'POST',body:{
+    version:problem.version,reason:'Owner unavailable',
+  }})).status,200);
+  assert.equal((await overview()).issue,'');
+  assert.equal((await overview()).ownerId,admin.id);
+  await Event.updateOne({_id:item.id},{archivedAt:new Date()});
+  assert.equal((await action(second,'remove',admin)).status,409);
+});

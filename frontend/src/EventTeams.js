@@ -182,7 +182,7 @@ export function TeamPanel({ user, event, info, manage, refresh }) {
       const options = { headers: authHeaders() };
       if (row) await axios.patch(base + '/' + row._id + '/' + action, body, options);
       else await axios.post(base, body, options);
-      setFeedback(({ request: 'Request sent.', approve: 'Member approved.', reject: 'Request declined.',
+      setFeedback(({ escalate:'Admin review requested.', request: 'Request sent.', approve: 'Member approved.', reject: 'Request declined.',
         cancel: 'Request cancelled.', coordination: 'Coordination permission updated.', permissions: 'Editing permission updated.', remove: 'Member removed.', leave: 'You left the team.' })[action]);
       setOpen(false);
     } catch (err) {
@@ -212,7 +212,23 @@ export function TeamPanel({ user, event, info, manage, refresh }) {
             if (window.confirm('Leave this team and lose your access?')) run('leave', mine);
           }}>Leave team</button>
         </> : mine?.status === 'pending' ? (
-          <button disabled={busy} className="team-secondary" onClick={() => run('cancel', mine)}>Cancel request</button>
+          <>
+            {mine.escalatedAt ? <p>Awaiting admin review</p> :
+              <details>
+                <summary>Ask an admin for help</summary>
+                <form onSubmit={e => {
+                  e.preventDefault();
+                  run('escalate', mine, { note:new FormData(e.currentTarget).get('note') });
+                }}>
+                  <label>Why do you need admin review?
+                    <textarea name="note" maxLength={500} required />
+                  </label>
+                  <p>Only admins can see your note. The organizer can still decide your request.</p>
+                  <button disabled={busy}>Request admin review</button>
+                </form>
+              </details>}
+            <button disabled={busy} className="team-secondary" onClick={() => run('cancel', mine)}>Cancel request</button>
+          </>
         ) : open ? (
           <form onSubmit={e => {
             e.preventDefault();

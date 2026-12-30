@@ -34,6 +34,13 @@ const eventSchema = new mongoose.Schema(
       ref: 'User',
       required: true,
     },
+    teamDecisions: {
+      select: false, default: undefined,
+      type: [{
+        request: mongoose.ObjectId, user: mongoose.ObjectId, kind: String, status: String,
+        actor: mongoose.ObjectId, at: Date, note: String, escalated: Boolean,
+      }],
+    },
     // One private request per user. Approval is the membership itself.
     teamRequests: {
       select: false,
@@ -44,6 +51,7 @@ const eventSchema = new mongoose.Schema(
         kind: { type: String, enum: ['core', 'volunteer'], default: 'core' },
         department: String, availability: String, contact: String, experience: String,
         reason: String, skills: String, decision: String, canEdit: Boolean, canCoordinate: Boolean,
+        escalatedAt: Date, escalationNote: String,
         requestedAt: Date, reviewedAt: Date, reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       }],
     },

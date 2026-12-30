@@ -22,6 +22,9 @@ async function overview(req, res) {
     const owner = event.createdBy;
     const manage = req.user.role === 'admin' || req.user._id.equals(owner?._id);
     const rows = (event.teamRequests || []).filter(r => r.user);
+    if (req.user.role !== 'admin') {
+      for (const row of rows) if (!req.user._id.equals(row.user._id)) delete row.escalationNote;
+    }
     const mine = rows.find(r => req.user._id.equals(r.user._id));
     const approved = mine?.status === 'approved' && (mine.kind || 'core') === req.user.role;
     const coordinator = manage || (approved && req.user.role === 'core' && mine.canCoordinate);
@@ -74,6 +77,24 @@ async function requestAccess(req, res) {
   res.status(201).json(row);
 }
 
+async function escalate(req, res) {
+  if (!['core','volunteer'].includes(req.user.role)) return forbidden(res);
+  const note = req.body?.note;
+  if (!boundedText(note,500)) return res.status(400).json({ message:'Provide a reason of up to 500 characters.' });
+  const event = await Event.findOneAndUpdate({
+    _id:req.params.id, cancelledAt:null, archivedAt:null,
+    teamRequests:{ $elemMatch:{ _id:req.params.requestId, user:req.user._id, kind:req.user.role,
+      status:'pending', escalatedAt:null } },
+  }, {
+    $set:{ 'teamRequests.$.escalatedAt':new Date(), 'teamRequests.$.escalationNote':note.trim() },
+    $inc:{ teamVersion:1 },
+  },{ returnDocument:'after' }).select('title');
+  if (!event) return conflict(res);
+  const admins = await User.distinct('_id',{ role:'admin', suspended:{ $ne:true } });
+  await record(event, req.user, 'Requested admin review of a team application', [req.user._id, ...admins]);
+  res.json({ status:'pending', escalated:true });
+}
+
 const actions = new Map([
   ['approve', ['pending', 'approved']],
   ['reject', ['pending', 'rejected']],
@@ -86,6 +107,7 @@ const actions = new Map([
 
 async function transition(req, res) {
   const { id, requestId, action } = req.params;
+  if (action === 'escalate') return escalate(req,res);
   if (!eligible(req.user) || !actions.has(action)) return forbidden(res);
   const event = await Event.findById(id).select('title createdBy +teamRequests +work +teamVersion');
   const row = event?.teamRequests?.id(requestId);
@@ -97,13 +119,15 @@ async function transition(req, res) {
   if (volunteer(row) && ['permissions', 'coordination'].includes(action)) return forbidden(res);
   if (personal ? !self : (self || !(canManageResource(req.user, event) || delegated))) return forbidden(res);
   const [from, status] = actions.get(action);
-  if (row.status !== from) return conflict(res);
+  if (row.status !== from || (req.body?.version !== undefined && req.body.version !== (event.teamVersion || 0))) {
+    return conflict(res);
+  }
   const { decision = '', canEdit, canCoordinate } = req.body || {};
   if (!optional(decision, 500) || (action === 'coordination' && typeof canCoordinate !== 'boolean') || (action === 'permissions' && typeof canEdit !== 'boolean')) {
     return res.status(400).json({ message: 'Check the permission or decision (maximum 500 characters).' });
   }
-  if (status === 'approved' && !await User.exists({ _id: row.user, role: row.kind || 'core' })) {
-    return res.status(409).json({ message: 'The applicant role has changed.' });
+  if (status === 'approved' && !await User.exists({ _id: row.user, role: row.kind || 'core', suspended:{ $ne:true } })) {
+    return res.status(409).json({ message: 'The applicant is unavailable or their role has changed.' });
   }
   const fields = {
     'teamRequests.$[target].status': status,
@@ -114,6 +138,12 @@ async function transition(req, res) {
     'teamRequests.$[target].reviewedAt': new Date(),
   };
   const change = { $set: fields, $inc: { teamVersion: 1 } };
+  if (['approve','reject','remove'].includes(action)) {
+    change.$push = { teamDecisions: {
+      request:row._id, user:row.user, kind:row.kind || 'core', status,
+      actor:req.user._id, at:new Date(), note:decision.trim(), escalated:!!row.escalatedAt,
+    } };
+  }
   if (['left', 'removed'].includes(status) && !volunteer(row)) {
     if (row.user.equals(event.work?.transfer?.to)) change.$unset = { 'work.transfer': 1 };
   }
@@ -128,7 +158,9 @@ async function transition(req, res) {
     action === 'permissions' ? (canEdit ? 'editing enabled' : 'editing disabled') : status;
   const target = await User.findById(row.user).select('name');
   const reviewers = volunteer(row) ? event.teamRequests.filter(r => r.kind === 'core' && r.status === 'approved' && r.canCoordinate).map(r => r.user) : [];
-  await record(event, req.user, personal ? outcome + ' team membership' : outcome + ' - ' + target?.name, [event.createdBy, row.user, req.user._id, ...reviewers]);
+  const admins = row.escalatedAt && from === 'pending'
+    ? await User.distinct('_id',{ role:'admin', suspended:{ $ne:true } }) : [];
+  await record(event, req.user, personal ? outcome + ' team membership' : outcome + ' - ' + target?.name, [event.createdBy, row.user, req.user._id, ...reviewers, ...admins]);
   res.json({ status });
 }
 

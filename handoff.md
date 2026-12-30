@@ -196,9 +196,24 @@ The user table uses native HTML controls and MongoDB pagination. Suspended accou
 
 The directory filters and paginates the overview records in the browser. Move event queries to server-side pagination if volume grows. Cancellation and archive are final. The test selects the new owner by the accessible combobox name after an exact label lookup timed out. Reports are checked as generated CSV blobs to avoid the known Edge download issue. The Core notification test now checks its specific event, since two transfers can appear in the inbox. Production build, 29 API tests, 17 frontend tests and all 11 Edge tests passed.
 
+## Phase 12E - Teams and approvals, changes 41-50
+
+41. Admin team directory with per-event rosters, search and paging.
+42. Pending Core and volunteer applications with role filters.
+43. Applicant escalation with a private note and inbox notification.
+44. Escalation queue and approval or rejection confirmation.
+45. Decision history with reviewer, date, outcome and note recorded atomically on the event.
+46. Ownership offer monitoring and withdrawal.
+47. Inactive owner detection and recovery through the existing ownership API.
+48. Confirmed member removal, including revocation of team channel access.
+49. Read-only closed events, unavailable account checks and stale decision protection.
+50. API and two-session Edge tests including mobile decision history.
+
+The team directory fetches records for all events and filters locally. It reloads on relevant socket notifications and every 30 seconds while visible. Legacy records only show the latest available state. Existing event-level Admin permissions remain intact. The queue reserves routine decisions for the organizer. Keep decision history private in all future event projections. Production build, 30 API tests, 17 frontend tests and all 12 Edge tests passed.
+
 ## Next work and known gaps
 
-- Next implement 12E team and approval monitoring. Keep normal approval decisions with event owners. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
+- Next implement 12F analytics and reporting. Set CERTIFICATE_PUBLIC_ORIGIN to a reachable API origin before testing QR scans from another device. Certificate PDFs currently bundle Latin and Devanagari fonts. Feedback analysis was tested with the local fallback. Simultaneous rescheduling across separate events and bookings is not transactional.
 
 - Read README Event operations for the walkthrough. Volunteers apply through Explore Events. Owners enable coordination independently of editing. Only verified work counts toward hours. The inbox and board display the latest 100 entries. Activity stores earlier entries for admin JSON export. Existing event channels are provisioned on Chatbox access.
 - Next harden retention and reliability. Deleted events leave inaccessible channel records and attachments. Activity writes are separate from the event write. Add a cleanup policy, transactional delivery where supported, and pagination for large activity exports. Live provider checks for Jitsi and Gemini remain outstanding.
